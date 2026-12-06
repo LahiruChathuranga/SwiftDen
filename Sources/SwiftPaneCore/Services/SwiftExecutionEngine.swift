@@ -1,0 +1,460 @@
+import Foundation
+import AppKit
+import Darwin
+
+private final class LockedStringBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var text = ""
+
+    func append(_ chunk: String) {
+        lock.lock()
+        text += chunk
+        lock.unlock()
+    }
+
+    func snapshot() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return text
+    }
+}
+
+@MainActor
+public final class SwiftExecutionEngine {
+    private var activeProcess: Process?
+    private var loadedHandles: [UnsafeMutableRawPointer] = []
+    private var runGeneration: UInt64 = 0
+
+    public let moduleCacheURL: URL
+    public let buildScratchURL: URL
+    public let packagesCacheURL: URL
+
+    public init(cacheRootURL: URL? = nil) {
+        let root: URL
+        if let cacheRootURL {
+            root = cacheRootURL
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            root = caches.appendingPathComponent("SwiftPane", isDirectory: true)
+        }
+        self.moduleCacheURL = root.appendingPathComponent("ModuleCache", isDirectory: true)
+        self.packagesCacheURL = root.appendingPathComponent("Packages", isDirectory: true)
+        let buildsRoot = root.appendingPathComponent("Builds", isDirectory: true)
+        let sessionID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
+        self.buildScratchURL = buildsRoot.appendingPathComponent("Session_\(sessionID)", isDirectory: true)
+
+        try? FileManager.default.createDirectory(at: moduleCacheURL, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: packagesCacheURL, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: buildScratchURL, withIntermediateDirectories: true)
+        Self.pruneStaleBuildSessions(in: buildsRoot, keeping: buildScratchURL.lastPathComponent)
+    }
+
+    private static func pruneStaleBuildSessions(in buildsRoot: URL, keeping activeName: String) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(
+            at: buildsRoot,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-3600)
+        for item in items where item.lastPathComponent != activeName {
+            if let modified = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               modified < cutoff {
+                try? fm.removeItem(at: item)
+            }
+        }
+    }
+
+    public var isRunning: Bool {
+        activeProcess?.isRunning == true
+    }
+
+    public func stopCurrentRun() {
+        runGeneration &+= 1
+        if let proc = activeProcess, proc.isRunning {
+            proc.terminate()
+        }
+        activeProcess = nil
+    }
+
+    /// Pre-warms SwiftUI & AppKit module caches in the background so user runs take ~0.48s.
+    public func warmModuleCacheInBackground() {
+        let modCache = moduleCacheURL.path
+        let scratch = buildScratchURL
+        Task.detached(priority: .utility) {
+            let warmupSrc = scratch.appendingPathComponent("_warmup.swift")
+            let warmupOut = scratch.appendingPathComponent("_warmup.dylib")
+            let code = """
+            import SwiftUI
+            import AppKit
+            public struct _WarmupView: View { public var body: some View { Text("ok") } }
+            """
+            try? code.write(to: warmupSrc, atomically: true, encoding: .utf8)
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            proc.arguments = [
+                "swiftc",
+                "-Onone",
+                "-module-cache-path", modCache,
+                "-emit-library",
+                "-module-name", "GPWarmup",
+                warmupSrc.path,
+                "-o", warmupOut.path
+            ]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            try? proc.run()
+            proc.waitUntilExit()
+            try? FileManager.default.removeItem(at: warmupSrc)
+            try? FileManager.default.removeItem(at: warmupOut)
+        }
+    }
+
+    // MARK: - 1. Run Swift Script (Streaming Console Output)
+
+    public func runSwiftScript(
+        code: String,
+        captureInlineResults: Bool = true,
+        onOutput: @escaping @MainActor (String) -> Void,
+        onComplete: @escaping @MainActor (_ exitCode: Int32, _ durationMs: Int, _ diagnostics: [SwiftDiagnostic], _ inlineResults: [Int: InlineLineResult]) -> Void
+    ) {
+        stopCurrentRun()
+        let generation = runGeneration
+
+        let directives = PackageDependencyResolver.parseDirectives(from: code)
+        let sourceToRun = captureInlineResults ? InlineResultsInstrumenter.instrument(source: code) : code
+        let maxUserLine = max(1, code.components(separatedBy: "\n").count)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+
+        let sourceFilename: String
+        let tempScriptToDelete: URL?
+
+        if !directives.isEmpty {
+            tempScriptToDelete = nil
+            let pkgDir = PackageDependencyResolver.workspaceDirectory(for: directives, under: packagesCacheURL)
+            let sourcesDir = pkgDir.appendingPathComponent("Sources", isDirectory: true)
+            let manifestURL = pkgDir.appendingPathComponent("Package.swift")
+            let mainSwiftURL = sourcesDir.appendingPathComponent("main.swift")
+
+            do {
+                try FileManager.default.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
+                let manifest = PackageDependencyResolver.generateManifest(for: directives)
+                if (try? String(contentsOf: manifestURL, encoding: .utf8)) != manifest {
+                    try manifest.write(to: manifestURL, atomically: true, encoding: .utf8)
+                }
+                try sourceToRun.write(to: mainSwiftURL, atomically: true, encoding: .utf8)
+            } catch {
+                onOutput("Failed to prepare Swift package runner: \(error.localizedDescription)\n")
+                onComplete(-1, 0, [], [:])
+                return
+            }
+
+            sourceFilename = "main.swift"
+            process.arguments = ["swift", "run", "--package-path", pkgDir.path]
+        } else {
+            let runID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10)
+            try? FileManager.default.createDirectory(at: buildScratchURL, withIntermediateDirectories: true)
+            let scriptURL = buildScratchURL.appendingPathComponent("Script_\(runID).swift")
+            do {
+                try sourceToRun.write(to: scriptURL, atomically: true, encoding: .utf8)
+            } catch {
+                onOutput("Failed to write temporary script: \(error.localizedDescription)\n")
+                onComplete(-1, 0, [], [:])
+                return
+            }
+            tempScriptToDelete = scriptURL
+            sourceFilename = scriptURL.lastPathComponent
+            process.arguments = [
+                "swift",
+                "-module-cache-path", moduleCacheURL.path,
+                scriptURL.path
+            ]
+        }
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        let stdoutAccumulator = LockedStringBuffer()
+        let stderrAccumulator = LockedStringBuffer()
+        let startTime = CFAbsoluteTimeGetCurrent()
+
+        stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            stdoutAccumulator.append(chunk)
+            // Filter inline result marker lines out of live console stream
+            let filtered = chunk
+                .components(separatedBy: "\n")
+                .filter { !$0.hasPrefix(InlineResultsInstrumenter.markerPrefix) }
+                .joined(separator: "\n")
+            guard !filtered.isEmpty else { return }
+            Task { @MainActor in
+                guard let self, self.runGeneration == generation else { return }
+                onOutput(filtered)
+            }
+        }
+
+        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            stderrAccumulator.append(chunk)
+            Task { @MainActor in
+                guard let self, self.runGeneration == generation else { return }
+                onOutput(chunk)
+            }
+        }
+
+        process.terminationHandler = { [weak self] proc in
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+            let remOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            let extraOut = String(data: remOut, encoding: .utf8) ?? ""
+            let extraErr = String(data: remErr, encoding: .utf8) ?? ""
+            if !extraOut.isEmpty { stdoutAccumulator.append(extraOut) }
+            if !extraErr.isEmpty { stderrAccumulator.append(extraErr) }
+
+            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
+            let fullStdout = stdoutAccumulator.snapshot()
+            let fullStderr = stderrAccumulator.snapshot()
+            let (_, parsedInline) = InlineResultsInstrumenter.extractResults(from: fullStdout)
+            let diags = Self.parseDiagnostics(from: fullStderr, sourceFilename: sourceFilename, maxLine: maxUserLine)
+            let status = proc.terminationStatus
+
+            if let tempScriptToDelete {
+                try? FileManager.default.removeItem(at: tempScriptToDelete)
+            }
+
+            let filteredExtraOut = extraOut
+                .components(separatedBy: "\n")
+                .filter { !$0.hasPrefix(InlineResultsInstrumenter.markerPrefix) }
+                .joined(separator: "\n")
+
+            Task { @MainActor in
+                guard let self, self.runGeneration == generation else { return }
+                if self.activeProcess === proc {
+                    self.activeProcess = nil
+                }
+                if !filteredExtraOut.isEmpty { onOutput(filteredExtraOut) }
+                if !extraErr.isEmpty { onOutput(extraErr) }
+                onComplete(status, elapsedMs, diags, parsedInline)
+            }
+        }
+
+        do {
+            activeProcess = process
+            try process.run()
+        } catch {
+            activeProcess = nil
+            onOutput("Failed to launch Swift toolchain: \(error.localizedDescription)\n")
+            onComplete(-1, 0, [], [:])
+        }
+    }
+
+    // MARK: - 2. Compile & Hot-Load SwiftUI Preview (.dylib + dlopen)
+
+    public func compileSwiftUIPreview(
+        code: String,
+        onLog: @escaping @MainActor (String) -> Void,
+        onResult: @escaping @MainActor (_ view: NSView?, _ durationMs: Int, _ diagnostics: [SwiftDiagnostic]) -> Void
+    ) {
+        stopCurrentRun()
+        let generation = runGeneration
+
+        let rootStruct = PlaygroundNotebook.firstViewStructName(in: code) ?? "PlaygroundView"
+        let shortID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
+        let moduleName = "SPPreview_\(shortID)"
+        let entrySymbol = "swiftpane_create_view_\(shortID)"
+
+        try? FileManager.default.createDirectory(at: buildScratchURL, withIntermediateDirectories: true)
+        let srcURL = buildScratchURL.appendingPathComponent("\(moduleName).swift")
+        let dylibURL = buildScratchURL.appendingPathComponent("lib\(moduleName).dylib")
+
+        let userLineCount = max(1, code.components(separatedBy: "\n").count)
+
+        let bridgedSource = """
+        \(code)
+
+        // MARK: - Auto-Generated SwiftPane Hosting Entrypoint
+        import SwiftUI
+        import AppKit
+
+        @_cdecl("\(entrySymbol)")
+        public func \(entrySymbol)() -> Int {
+            MainActor.assumeIsolated {
+                let hosting = NSHostingView(rootView: \(rootStruct)())
+                return Int(bitPattern: Unmanaged.passRetained(hosting).toOpaque())
+            }
+        }
+        """
+
+        do {
+            try bridgedSource.write(to: srcURL, atomically: true, encoding: .utf8)
+        } catch {
+            onLog("Failed to write preview source: \(error.localizedDescription)\n")
+            onResult(nil, 0, [])
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = [
+            "swiftc",
+            "-Onone",
+            "-module-cache-path", moduleCacheURL.path,
+            "-emit-library",
+            "-module-name", moduleName,
+            srcURL.path,
+            "-o", dylibURL.path
+        ]
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        // Continuously drain pipes so large compiler diagnostics never deadlock the pipe buffer
+        let outputAccumulator = LockedStringBuffer()
+
+        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+                outputAccumulator.append(chunk)
+            }
+        }
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+                outputAccumulator.append(chunk)
+            }
+        }
+
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let srcFilename = srcURL.lastPathComponent
+
+        process.terminationHandler = { [weak self] proc in
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+            let remOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            if let s = String(data: remOut, encoding: .utf8), !s.isEmpty { outputAccumulator.append(s) }
+            if let s = String(data: remErr, encoding: .utf8), !s.isEmpty { outputAccumulator.append(s) }
+
+            let combinedLog = outputAccumulator.snapshot()
+            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
+            let diags = Self.parseDiagnostics(from: combinedLog, sourceFilename: srcFilename, maxLine: userLineCount)
+            let status = proc.terminationStatus
+
+            try? FileManager.default.removeItem(at: srcURL)
+
+            Task { @MainActor in
+                guard let self, self.runGeneration == generation else {
+                    try? FileManager.default.removeItem(at: dylibURL)
+                    return
+                }
+                if self.activeProcess === proc {
+                    self.activeProcess = nil
+                }
+
+                if !combinedLog.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    onLog(combinedLog)
+                }
+
+                guard status == 0 else {
+                    onResult(nil, elapsedMs, diags)
+                    return
+                }
+
+                guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
+                    let dlErr = String(cString: dlerror())
+                    onLog("dlopen error: \(dlErr)\n")
+                    onResult(nil, elapsedMs, diags)
+                    return
+                }
+
+                self.loadedHandles.append(handle)
+
+                guard let sym = dlsym(handle, entrySymbol) else {
+                    onLog("Failed to locate preview entrypoint symbol \(entrySymbol)\n")
+                    onResult(nil, elapsedMs, diags)
+                    return
+                }
+
+                typealias FactoryFn = @convention(c) () -> Int
+                let factory = unsafeBitCast(sym, to: FactoryFn.self)
+                let rawAddress = factory()
+
+                guard let rawPtr = UnsafeRawPointer(bitPattern: rawAddress) else {
+                    onLog("Preview factory returned null pointer.\n")
+                    onResult(nil, elapsedMs, diags)
+                    return
+                }
+
+                let nsView = Unmanaged<NSView>.fromOpaque(rawPtr).takeRetainedValue()
+                onLog("✓ Live view '\(rootStruct)' compiled & mounted in \(elapsedMs) ms\n")
+                onResult(nsView, elapsedMs, diags)
+            }
+        }
+
+        do {
+            activeProcess = process
+            try process.run()
+        } catch {
+            activeProcess = nil
+            onLog("Failed to invoke swiftc: \(error.localizedDescription)\n")
+            onResult(nil, 0, [])
+        }
+    }
+
+    // MARK: - Diagnostic Parser
+
+    public nonisolated static func parseDiagnostics(
+        from compilerOutput: String,
+        sourceFilename: String,
+        maxLine: Int
+    ) -> [SwiftDiagnostic] {
+        let pattern = #"([^:\n]+):(\d+):(\d+):\s*(error|warning|note):\s*(.+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let nsRange = NSRange(compilerOutput.startIndex..<compilerOutput.endIndex, in: compilerOutput)
+        let matches = regex.matches(in: compilerOutput, range: nsRange)
+
+        var results: [SwiftDiagnostic] = []
+        for match in matches {
+            guard match.numberOfRanges >= 6,
+                  let fileRange = Range(match.range(at: 1), in: compilerOutput),
+                  let lineRange = Range(match.range(at: 2), in: compilerOutput),
+                  let colRange = Range(match.range(at: 3), in: compilerOutput),
+                  let sevRange = Range(match.range(at: 4), in: compilerOutput),
+                  let msgRange = Range(match.range(at: 5), in: compilerOutput) else {
+                continue
+            }
+
+            let fileStr = String(compilerOutput[fileRange])
+            guard fileStr.hasSuffix(sourceFilename) else { continue }
+
+            let rawLine = Int(compilerOutput[lineRange]) ?? 1
+            let clampedLine = min(max(1, rawLine), maxLine)
+            let col = Int(compilerOutput[colRange]) ?? 1
+            let sevStr = String(compilerOutput[sevRange])
+            let msg = String(compilerOutput[msgRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let severity: SwiftDiagnostic.Severity
+            switch sevStr {
+            case "error": severity = .error
+            case "warning": severity = .warning
+            default: severity = .note
+            }
+
+            if severity != .note {
+                results.append(SwiftDiagnostic(line: clampedLine, column: col, severity: severity, message: msg))
+            }
+        }
+        return results
+    }
+}

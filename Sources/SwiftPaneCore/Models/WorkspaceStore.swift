@@ -1,0 +1,360 @@
+import Foundation
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+@MainActor
+@Observable
+public final class WorkspaceStore {
+    public var notebooks: [PlaygroundNotebook] = []
+    public var selectedNotebookID: UUID?
+
+    // UI Chrome & Studio State
+    public var showSidebar: Bool = true
+    public var showPreviewPane: Bool = true
+    public var showConsoleDrawer: Bool = true
+    public var showInlineResults: Bool = true
+    public var autoRunEnabled: Bool = false
+    public var isFormatting: Bool = false
+    public var studioTheme: StudioTheme = .systemTranslucent
+    public var colorSchemeOverride: ColorScheme? = .dark
+    public var editorFontSize: CGFloat = 13.5
+
+    // Search & Filtering
+    public var searchQuery: String = ""
+    public var selectedTagFilter: String = "All"
+
+    // Live Preview Stage Settings
+    public var previewFrame: PreviewFramePreset = .freeform
+
+    // Execution & Diagnostics State
+    public var isRunning: Bool = false
+    public var consoleOutput: String = "Ready — Press ⌘R or click Run to execute with Swift 6.4.\n"
+    public var diagnostics: [SwiftDiagnostic] = []
+    public var inlineResults: [Int: InlineLineResult] = [:]
+    public var lastDurationMs: Int? = nil
+    public var lastExitStatus: Int32? = nil
+    public var livePreviewNSView: NSView? = nil
+    public var jumpToLineRequest: Int? = nil
+
+    private let engine: SwiftExecutionEngine
+    private let stdoutCapture = StdoutCaptureService()
+    private let storageURL: URL
+    private let autoStartEnabled: Bool
+    private var autoRunTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+
+    public init(storageURL: URL? = nil, engine: SwiftExecutionEngine? = nil, autoStart: Bool = true) {
+        if let storageURL {
+            self.storageURL = storageURL
+            try? FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let dir = appSupport.appendingPathComponent("SwiftPane", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            self.storageURL = dir.appendingPathComponent("notebooks_v1.json")
+        }
+
+        self.engine = engine ?? SwiftExecutionEngine()
+        self.autoStartEnabled = autoStart
+
+        loadNotebooks()
+
+        if autoStart {
+            stdoutCapture.start { [weak self] chunk in
+                guard let self else { return }
+                self.consoleOutput += chunk
+            }
+            self.engine.warmModuleCacheInBackground()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                runCurrentNotebook()
+            }
+        }
+    }
+
+    // MARK: - Selected Notebook Binding Helpers
+
+    public var currentNotebookIndex: Int? {
+        guard let selectedNotebookID else { return notebooks.indices.first }
+        return notebooks.firstIndex { $0.id == selectedNotebookID }
+    }
+
+    public var currentNotebook: PlaygroundNotebook? {
+        guard let idx = currentNotebookIndex else { return nil }
+        return notebooks[idx]
+    }
+
+    public var availableTags: [String] {
+        let unique = Set(notebooks.map(\.tag))
+        return ["All"] + unique.sorted()
+    }
+
+    public var filteredNotebooks: [PlaygroundNotebook] {
+        notebooks
+            .filter { nb in
+                let matchesTag = (selectedTagFilter == "All") || (nb.tag == selectedTagFilter)
+                let matchesQuery = searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+                    || nb.title.localizedCaseInsensitiveContains(searchQuery)
+                    || nb.code.localizedCaseInsensitiveContains(searchQuery)
+                return matchesTag && matchesQuery
+            }
+            .sorted { lhs, rhs in
+                if lhs.isPinned != rhs.isPinned {
+                    return lhs.isPinned && !rhs.isPinned
+                }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+    }
+
+    public func updateCurrentCode(_ newCode: String) {
+        guard let idx = currentNotebookIndex else { return }
+        guard notebooks[idx].code != newCode else { return }
+        notebooks[idx].code = newCode
+        notebooks[idx].updatedAt = Date()
+        scheduleSave()
+
+        if autoRunEnabled {
+            autoRunTask?.cancel()
+            autoRunTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(850))
+                guard !Task.isCancelled else { return }
+                runCurrentNotebook()
+            }
+        }
+    }
+
+    public func updateCurrentTitle(_ newTitle: String) {
+        guard let idx = currentNotebookIndex else { return }
+        notebooks[idx].title = newTitle
+        notebooks[idx].updatedAt = Date()
+        scheduleSave()
+    }
+
+    public func updateCurrentMode(_ mode: ExecutionMode) {
+        guard let idx = currentNotebookIndex else { return }
+        notebooks[idx].mode = mode
+        notebooks[idx].updatedAt = Date()
+        scheduleSave()
+        if autoStartEnabled {
+            runCurrentNotebook()
+        }
+    }
+
+    // MARK: - Notebook Library CRUD
+
+    public func createNewNotebook(isSwiftUI: Bool = true) {
+        let newDoc = PlaygroundNotebook(
+            title: isSwiftUI ? "Untitled Glass View" : "Untitled Swift Script",
+            tag: isSwiftUI ? "SwiftUI" : "Scripting",
+            mode: isSwiftUI ? .auto : .script,
+            code: isSwiftUI ? """
+            import SwiftUI
+
+            struct PlaygroundView: View {
+                @State private var active = false
+
+                var body: some View {
+                    VStack(spacing: 16) {
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle.dashed")
+                            .font(.system(size: 38))
+                            .foregroundStyle(.primary)
+                            .symbolEffect(.bounce, value: active)
+
+                        Text("Liquid Glass View")
+                            .font(.title3.weight(.semibold))
+
+                        Button(active ? "Reset" : "Toggle State") {
+                            withAnimation(.bouncy) { active.toggle() }
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .padding(32)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                }
+            }
+            """ : """
+            import Foundation
+
+            let greeting = "Hello from Swift 6.4!"
+            print(greeting)
+
+            for i in 1...5 {
+                print("Step \\(i): \\(i * i)")
+            }
+            """
+        )
+        notebooks.insert(newDoc, at: 0)
+        selectedNotebookID = newDoc.id
+        diagnostics = []
+        saveImmediately()
+        if autoStartEnabled {
+            runCurrentNotebook()
+        }
+    }
+
+    public func duplicateNotebook(_ notebook: PlaygroundNotebook) {
+        var copy = notebook
+        copy.id = UUID()
+        copy.title = "\(notebook.title) Copy"
+        copy.updatedAt = Date()
+        notebooks.insert(copy, at: 0)
+        selectedNotebookID = copy.id
+        saveImmediately()
+    }
+
+    public func togglePin(_ notebook: PlaygroundNotebook) {
+        guard let idx = notebooks.firstIndex(where: { $0.id == notebook.id }) else { return }
+        notebooks[idx].isPinned.toggle()
+        saveImmediately()
+    }
+
+    public func deleteNotebook(_ notebook: PlaygroundNotebook) {
+        guard notebooks.count > 1 else { return }
+        let wasSelected = (selectedNotebookID == notebook.id)
+        notebooks.removeAll { $0.id == notebook.id }
+        if wasSelected {
+            selectedNotebookID = notebooks.first?.id
+            diagnostics = []
+            inlineResults = [:]
+            if currentNotebook?.resolvesToSwiftUIPreview == false {
+                livePreviewNSView = nil
+            }
+        }
+        saveImmediately()
+    }
+
+    public func selectNotebook(_ notebook: PlaygroundNotebook) {
+        guard selectedNotebookID != notebook.id else { return }
+        selectedNotebookID = notebook.id
+        diagnostics = []
+        inlineResults = [:]
+        if notebook.resolvesToSwiftUIPreview {
+            showPreviewPane = true
+        }
+        if autoStartEnabled {
+            runCurrentNotebook()
+        }
+    }
+
+    public func formatCurrentCode() async {
+        guard let idx = currentNotebookIndex, !isFormatting else { return }
+        isFormatting = true
+        defer { isFormatting = false }
+        let source = notebooks[idx].code
+        do {
+            let formatted = try await SwiftCodeFormatter.format(source)
+            notebooks[idx].code = formatted
+            notebooks[idx].updatedAt = Date()
+            saveImmediately()
+        } catch {
+            consoleOutput += "\nFormat error: \(error.localizedDescription)\n"
+        }
+    }
+
+    // MARK: - Execution Dispatch
+
+    public func runCurrentNotebook() {
+        guard let notebook = currentNotebook else { return }
+        diagnostics = []
+        inlineResults = [:]
+        lastExitStatus = nil
+        isRunning = true
+
+        let timestamp = Date().formatted(date: .omitted, time: .standard)
+        consoleOutput = "[\(timestamp)] Building \"\(notebook.title)\"...\n"
+
+        if notebook.resolvesToSwiftUIPreview {
+            showPreviewPane = true
+            engine.compileSwiftUIPreview(
+                code: notebook.code,
+                onLog: { [weak self] text in
+                    self?.consoleOutput += text
+                },
+                onResult: { [weak self] view, ms, diags in
+                    guard let self else { return }
+                    self.isRunning = false
+                    self.lastDurationMs = ms
+                    self.diagnostics = diags
+                    if let view {
+                        self.livePreviewNSView = view
+                        self.lastExitStatus = 0
+                    } else {
+                        self.lastExitStatus = 1
+                        self.showConsoleDrawer = true
+                    }
+                }
+            )
+        } else {
+            engine.runSwiftScript(
+                code: notebook.code,
+                captureInlineResults: showInlineResults,
+                onOutput: { [weak self] chunk in
+                    self?.consoleOutput += chunk
+                },
+                onComplete: { [weak self] status, ms, diags, results in
+                    guard let self else { return }
+                    self.isRunning = false
+                    self.lastDurationMs = ms
+                    self.lastExitStatus = status
+                    self.diagnostics = diags
+                    self.inlineResults = results
+                    self.showConsoleDrawer = true
+                    if status == 0 {
+                        self.consoleOutput += "\n✓ Finished in \(ms) ms (exit 0)\n"
+                    } else {
+                        self.consoleOutput += "\n✗ Exited with code \(status) (\(ms) ms)\n"
+                    }
+                }
+            )
+        }
+    }
+
+    public func stopExecution() {
+        engine.stopCurrentRun()
+        isRunning = false
+        consoleOutput += "\n⏹ Execution stopped by user.\n"
+    }
+
+    public func exportCurrentSwiftFile() {
+        guard let notebook = currentNotebook else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.swiftSource]
+        let sanitized = notebook.title
+            .replacingOccurrences(of: " ", with: "")
+            .filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        panel.nameFieldStringValue = "\(sanitized.isEmpty ? "Playground" : sanitized).swift"
+        if panel.runModal() == .OK, let url = panel.url {
+            try? notebook.code.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    // MARK: - Local JSON Persistence
+
+    private func loadNotebooks() {
+        if let data = try? Data(contentsOf: storageURL),
+           let decoded = try? JSONDecoder().decode([PlaygroundNotebook].self, from: data),
+           !decoded.isEmpty {
+            self.notebooks = decoded
+        } else {
+            self.notebooks = PlaygroundNotebook.starterNotebooks
+            saveImmediately()
+        }
+        self.selectedNotebookID = notebooks.first?.id
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            saveImmediately()
+        }
+    }
+
+    public func saveImmediately() {
+        if let data = try? JSONEncoder().encode(notebooks) {
+            try? data.write(to: storageURL, options: .atomic)
+        }
+    }
+}
