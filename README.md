@@ -8,6 +8,25 @@
   <strong>Native macOS Swift &amp; SwiftUI Playground IDE built in macOS Liquid Glass design.</strong>
 </p>
 
+<p align="center">
+  <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
+    <img src="https://img.shields.io/badge/release-v1.0.0-blue?style=flat-square" alt="Release v1.0.0" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
+  <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
+  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/swiftpane-swiftui-preview.png" alt="SwiftPane Live SwiftUI Preview" width="900" />
+</p>
+
+## Screenshots
+
+| Live SwiftUI Preview & Liquid Glass Workspace | Swift Script Runner & Inline Results Margin |
+| :---: | :---: |
+| ![Live SwiftUI Preview](docs/screenshots/swiftpane-swiftui-preview.png) | ![Swift Script Mode](docs/screenshots/swiftpane-script-mode.png) |
+
 ## Features
 
 - **Native Liquid Glass macOS Chrome**: Translucent macOS window vibrancy with three neutral surface styles (*Translucent Glass*, *Neutral Graphite*, *High Contrast*), Dark/Light appearance toggle, and a morphing Run/Stop capsule.
