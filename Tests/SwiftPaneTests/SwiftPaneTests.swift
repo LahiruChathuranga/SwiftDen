@@ -543,6 +543,41 @@ struct SwiftExecutionEngineTests {
         #expect(snap.leaks.isEmpty)
     }
 
+    @Test("All built-in templates and starter notebooks compile and run cleanly")
+    func allTemplatesAndStartersCompileAndRun() async {
+        let engine = SwiftExecutionEngine()
+
+        // 1. Typecheck every SwiftUI template & starter view
+        let swiftUISources: [(String, String)] =
+            PlaygroundTemplate.all.filter { $0.mode != .script }.map { ($0.title, $0.code) } +
+            PlaygroundNotebook.starterNotebooks.filter { $0.resolvesToSwiftUIPreview }.map { ($0.title, $0.code) }
+
+        for (title, code) in swiftUISources {
+            let diags: [SwiftDiagnostic] = await withCheckedContinuation { cont in
+                engine.typecheck(code: code, isSwiftUI: true) { cont.resume(returning: $0) }
+            }
+            let errors = diags.filter { $0.severity == .error }
+            #expect(errors.isEmpty, "SwiftUI template '\(title)' failed typecheck: \(errors.map(\.message))")
+        }
+
+        // 2. Execute every Script template & starter script with full instrumentation
+        let scriptSources: [(String, String)] =
+            PlaygroundTemplate.all.filter { $0.mode == .script }.map { ($0.title, $0.code) } +
+            PlaygroundNotebook.starterNotebooks.filter { !$0.resolvesToSwiftUIPreview }.map { ($0.title, $0.code) }
+
+        for (title, code) in scriptSources {
+            let status: Int32 = await withCheckedContinuation { cont in
+                engine.runSwiftScript(
+                    code: code,
+                    captureInlineResults: true,
+                    onOutput: { _ in },
+                    onComplete: { st, _, _, _ in cont.resume(returning: st) }
+                )
+            }
+            #expect(status == 0, "Script template '\(title)' exited with status \(status)")
+        }
+    }
+
     @Test("Live typecheck detects errors before running and clears when fixed")
     func liveTypecheckDetectsErrorsBeforeRunning() async {
         let engine = SwiftExecutionEngine()
