@@ -210,38 +210,46 @@ public final class SwiftExecutionEngine {
         process.standardError = stderrPipe
 
         let errorAccumulator = LockedStringBuffer()
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                ioGroup.leave()
+                return
+            }
+            if let chunk = String(data: data, encoding: .utf8) {
                 errorAccumulator.append(chunk)
             }
         }
 
         let srcFilename = srcURL.lastPathComponent
         process.terminationHandler = { [weak self] _ in
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            if let s = String(data: remErr, encoding: .utf8), !s.isEmpty {
-                errorAccumulator.append(s)
-            }
-            let diags = Self.parseDiagnostics(
-                from: errorAccumulator.snapshot(),
-                sourceFilename: srcFilename,
-                maxLine: userLineCount
-            )
-            try? FileManager.default.removeItem(at: srcURL)
+            ioGroup.notify(queue: .global(qos: .utility)) {
+                let diags = Self.parseDiagnostics(
+                    from: errorAccumulator.snapshot(),
+                    sourceFilename: srcFilename,
+                    maxLine: userLineCount
+                )
+                try? FileManager.default.removeItem(at: srcURL)
 
-            Task { @MainActor in
-                guard let self, self.typecheckGeneration == generation else { return }
-                self.typecheckProcess = nil
-                onResult(diags)
+                Task { @MainActor in
+                    guard let self, self.typecheckGeneration == generation else { return }
+                    self.typecheckProcess = nil
+                    onResult(diags)
+                }
             }
         }
 
         self.typecheckProcess = process
         do {
             try process.run()
+            try? stderrPipe.fileHandleForWriting.close()
         } catch {
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            ioGroup.leave()
             try? FileManager.default.removeItem(at: srcURL)
             self.typecheckProcess = nil
         }
@@ -451,6 +459,8 @@ public final class SwiftExecutionEngine {
         } catch {
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
+            ioGroup.leave()
+            ioGroup.leave()
             activeProcess = nil
             onOutput("Failed to launch Swift toolchain: \(error.localizedDescription)\n")
             onComplete(-1, 0, [], [:])
@@ -519,18 +529,31 @@ public final class SwiftExecutionEngine {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        // Continuously drain pipes so large compiler diagnostics never deadlock the pipe buffer
+        // Continuously drain pipes to EOF via DispatchGroup so compiler diagnostics are never dropped
         let outputAccumulator = LockedStringBuffer()
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        ioGroup.enter()
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                ioGroup.leave()
+                return
+            }
+            if let chunk = String(data: data, encoding: .utf8) {
                 outputAccumulator.append(chunk)
             }
         }
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                ioGroup.leave()
+                return
+            }
+            if let chunk = String(data: data, encoding: .utf8) {
                 outputAccumulator.append(chunk)
             }
         }
@@ -539,77 +562,77 @@ public final class SwiftExecutionEngine {
         let srcFilename = srcURL.lastPathComponent
 
         process.terminationHandler = { [weak self] proc in
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-
-            let remOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            if let s = String(data: remOut, encoding: .utf8), !s.isEmpty { outputAccumulator.append(s) }
-            if let s = String(data: remErr, encoding: .utf8), !s.isEmpty { outputAccumulator.append(s) }
-
-            let combinedLog = outputAccumulator.snapshot()
-            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
-            let diags = Self.parseDiagnostics(from: combinedLog, sourceFilename: srcFilename, maxLine: userLineCount)
             let status = proc.terminationStatus
+            ioGroup.notify(queue: .global(qos: .userInitiated)) {
+                let combinedLog = outputAccumulator.snapshot()
+                let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
+                let diags = Self.parseDiagnostics(from: combinedLog, sourceFilename: srcFilename, maxLine: userLineCount)
 
-            try? FileManager.default.removeItem(at: srcURL)
+                try? FileManager.default.removeItem(at: srcURL)
 
-            Task { @MainActor in
-                guard let self, self.runGeneration == generation else {
+                Task { @MainActor in
+                    guard let self, self.runGeneration == generation else {
+                        try? FileManager.default.removeItem(at: dylibURL)
+                        return
+                    }
+                    if self.activeProcess === proc {
+                        self.activeProcess = nil
+                    }
+
+                    if !combinedLog.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        onLog(combinedLog)
+                    }
+
+                    guard status == 0 else {
+                        onResult(nil, elapsedMs, diags)
+                        return
+                    }
+
+                    guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
+                        let dlErr = String(cString: dlerror())
+                        try? FileManager.default.removeItem(at: dylibURL)
+                        onLog("dlopen error: \(dlErr)\n")
+                        onResult(nil, elapsedMs, diags)
+                        return
+                    }
+
+                    // Unlink the temporary dylib once mapped by dyld so disk space is reclaimed on exit
                     try? FileManager.default.removeItem(at: dylibURL)
-                    return
+                    self.loadedHandles.append(handle)
+
+                    guard let sym = dlsym(handle, entrySymbol) else {
+                        onLog("Failed to locate preview entrypoint symbol \(entrySymbol)\n")
+                        onResult(nil, elapsedMs, diags)
+                        return
+                    }
+
+                    typealias FactoryFn = @convention(c) () -> Int
+                    let factory = unsafeBitCast(sym, to: FactoryFn.self)
+                    let rawAddress = factory()
+
+                    guard let rawPtr = UnsafeRawPointer(bitPattern: rawAddress) else {
+                        onLog("Preview factory returned null pointer.\n")
+                        onResult(nil, elapsedMs, diags)
+                        return
+                    }
+
+                    let nsView = Unmanaged<NSView>.fromOpaque(rawPtr).takeRetainedValue()
+                    onLog("✓ Live view '\(rootStruct)' compiled & mounted in \(elapsedMs) ms\n")
+                    onResult(nsView, elapsedMs, diags)
                 }
-                if self.activeProcess === proc {
-                    self.activeProcess = nil
-                }
-
-                if !combinedLog.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    onLog(combinedLog)
-                }
-
-                guard status == 0 else {
-                    onResult(nil, elapsedMs, diags)
-                    return
-                }
-
-                guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
-                    let dlErr = String(cString: dlerror())
-                    try? FileManager.default.removeItem(at: dylibURL)
-                    onLog("dlopen error: \(dlErr)\n")
-                    onResult(nil, elapsedMs, diags)
-                    return
-                }
-
-                // Unlink the temporary dylib once mapped by dyld so disk space is reclaimed on exit
-                try? FileManager.default.removeItem(at: dylibURL)
-                self.loadedHandles.append(handle)
-
-                guard let sym = dlsym(handle, entrySymbol) else {
-                    onLog("Failed to locate preview entrypoint symbol \(entrySymbol)\n")
-                    onResult(nil, elapsedMs, diags)
-                    return
-                }
-
-                typealias FactoryFn = @convention(c) () -> Int
-                let factory = unsafeBitCast(sym, to: FactoryFn.self)
-                let rawAddress = factory()
-
-                guard let rawPtr = UnsafeRawPointer(bitPattern: rawAddress) else {
-                    onLog("Preview factory returned null pointer.\n")
-                    onResult(nil, elapsedMs, diags)
-                    return
-                }
-
-                let nsView = Unmanaged<NSView>.fromOpaque(rawPtr).takeRetainedValue()
-                onLog("✓ Live view '\(rootStruct)' compiled & mounted in \(elapsedMs) ms\n")
-                onResult(nsView, elapsedMs, diags)
             }
         }
 
         do {
             activeProcess = process
             try process.run()
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForWriting.close()
         } catch {
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            ioGroup.leave()
+            ioGroup.leave()
             activeProcess = nil
             onLog("Failed to invoke swiftc: \(error.localizedDescription)\n")
             onResult(nil, 0, [])
