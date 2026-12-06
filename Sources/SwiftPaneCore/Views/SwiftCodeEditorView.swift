@@ -1,8 +1,22 @@
 import SwiftUI
 import AppKit
 
+public enum EditorCommandAction: String, Sendable {
+    case toggleComment
+    case duplicateLine
+    case moveLineUp
+    case moveLineDown
+    case deleteLine
+    case indentLines
+    case outdentLines
+    case insertLineBelow
+    case insertLineAbove
+    case selectLine
+}
+
 public extension Notification.Name {
     static let swiftPaneToggleComment = Notification.Name("SwiftPaneToggleComment")
+    static let swiftPaneEditorAction = Notification.Name("SwiftPaneEditorAction")
 }
 
 struct SwiftCodeEditorView: NSViewRepresentable {
@@ -147,11 +161,24 @@ final class EditorContainerNSView: NSView {
             name: .swiftPaneToggleComment,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleEditorAction),
+            name: .swiftPaneEditorAction,
+            object: nil
+        )
     }
 
     @objc private func handleToggleComment(_ notification: Notification) {
         guard window?.firstResponder === textView || window?.isKeyWindow == true else { return }
         textView.toggleCommentSelection()
+    }
+
+    @objc private func handleEditorAction(_ notification: Notification) {
+        guard window?.firstResponder === textView || window?.isKeyWindow == true else { return }
+        guard let raw = notification.object as? String,
+              let action = EditorCommandAction(rawValue: raw) else { return }
+        textView.performEditorAction(action)
     }
 
     deinit {
@@ -397,6 +424,31 @@ final class CodeNSTextView: NSTextView {
             }
         }
 
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // ⇧⌥↓ (VS Code duplicate line down)
+        if mods == [.shift, .option], event.keyCode == 125 {
+            duplicateSelectionOrLine()
+            return
+        }
+        // ⌥↑ / ⌥↓ (Move line(s) up / down)
+        if mods == [.option], event.keyCode == 126 {
+            moveSelectedLines(up: true)
+            return
+        }
+        if mods == [.option], event.keyCode == 125 {
+            moveSelectedLines(up: false)
+            return
+        }
+        // ⌘↩ / ⇧⌘↩ (Insert line below / above)
+        if mods == [.command], event.keyCode == 36 {
+            insertLineBelow()
+            return
+        }
+        if mods == [.command, .shift], event.keyCode == 36 {
+            insertLineAbove()
+            return
+        }
+
         super.keyDown(with: event)
     }
 
@@ -561,7 +613,20 @@ final class CodeNSTextView: NSTextView {
     }
 
     override func insertTab(_ sender: Any?) {
-        insertText("    ", replacementRange: selectedRange())
+        let sel = selectedRange()
+        if sel.length > 0 {
+            let nsText = self.string as NSString
+            let selected = nsText.substring(with: sel)
+            if selected.contains("\n") {
+                indentSelectedLines()
+                return
+            }
+        }
+        insertText("    ", replacementRange: sel)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        outdentSelectedLines()
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
@@ -648,11 +713,52 @@ final class CodeNSTextView: NSTextView {
         }
     }
 
+    func performEditorAction(_ action: EditorCommandAction) {
+        dismissCompletions()
+        switch action {
+        case .toggleComment:
+            toggleCommentSelection()
+        case .duplicateLine:
+            duplicateSelectionOrLine()
+        case .moveLineUp:
+            moveSelectedLines(up: true)
+        case .moveLineDown:
+            moveSelectedLines(up: false)
+        case .deleteLine:
+            deleteSelectedLines()
+        case .indentLines:
+            indentSelectedLines()
+        case .outdentLines:
+            outdentSelectedLines()
+        case .insertLineBelow:
+            insertLineBelow()
+        case .insertLineAbove:
+            insertLineAbove()
+        case .selectLine:
+            selectCurrentLine()
+        }
+    }
+
+    /// Computes the line range covering the selection without accidentally pulling in a trailing line
+    /// when the selection ends right at column 0 after a newline.
+    private func effectiveLineRange(for sel: NSRange, in nsText: NSString) -> NSRange {
+        guard nsText.length > 0 else { return NSRange(location: 0, length: 0) }
+        var adjusted = sel
+        if adjusted.length > 0,
+           NSMaxRange(adjusted) <= nsText.length,
+           nsText.character(at: NSMaxRange(adjusted) - 1) == 10 /* \n */ {
+            adjusted.length -= 1
+        }
+        let clampedLocation = min(adjusted.location, nsText.length)
+        let clampedLength = min(adjusted.length, max(0, nsText.length - clampedLocation))
+        return nsText.lineRange(for: NSRange(location: clampedLocation, length: clampedLength))
+    }
+
     /// Toggles `// ` line comments across the current line or multi-line selection (⌘/).
     func toggleCommentSelection() {
         let nsText = self.string as NSString
         let sel = selectedRange()
-        let affectedRange = nsText.lineRange(for: sel)
+        let affectedRange = effectiveLineRange(for: sel, in: nsText)
         let block = nsText.substring(with: affectedRange)
         let hasTrailingNewline = block.hasSuffix("\n")
         var lines = block.components(separatedBy: "\n")
@@ -693,6 +799,266 @@ final class CodeNSTextView: NSTextView {
                 setSelectedRange(NSRange(location: newCaret, length: 0))
             } else {
                 setSelectedRange(NSRange(location: affectedRange.location, length: max(0, newEnd - affectedRange.location)))
+            }
+        }
+    }
+
+    /// Duplicates the current line(s) below, or duplicates an inline single-line selection (⌘D / ⇧⌥↓).
+    func duplicateSelectionOrLine() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+
+        // Inline single-line partial selection: duplicate inline right after selection
+        if sel.length > 0 {
+            let selectedText = nsText.substring(with: sel)
+            let affectedLine = effectiveLineRange(for: sel, in: nsText)
+            let isWholeLineSelection = sel.location == affectedLine.location && NSMaxRange(sel) >= NSMaxRange(affectedLine) - (nsText.substring(with: affectedLine).hasSuffix("\n") ? 1 : 0)
+            if !selectedText.contains("\n") && !isWholeLineSelection {
+                let insertPoint = NSRange(location: NSMaxRange(sel), length: 0)
+                if shouldChangeText(in: insertPoint, replacementString: selectedText) {
+                    textStorage?.replaceCharacters(in: insertPoint, with: selectedText)
+                    didChangeText()
+                    setSelectedRange(NSRange(location: NSMaxRange(sel), length: sel.length))
+                }
+                return
+            }
+        }
+
+        // Duplicate full line(s) below
+        let affectedRange = effectiveLineRange(for: sel, in: nsText)
+        let block = nsText.substring(with: affectedRange)
+        let hasTrailingNewline = block.hasSuffix("\n")
+        let insertLocation = NSMaxRange(affectedRange)
+        let insertion = hasTrailingNewline ? block : "\n" + block
+        let insertRange = NSRange(location: insertLocation, length: 0)
+
+        if shouldChangeText(in: insertRange, replacementString: insertion) {
+            textStorage?.replaceCharacters(in: insertRange, with: insertion)
+            didChangeText()
+            let shift = (insertion as NSString).length
+            let maxLen = (self.string as NSString).length
+            if sel.length == 0 {
+                let newCaret = min(maxLen, sel.location + shift)
+                setSelectedRange(NSRange(location: newCaret, length: 0))
+            } else {
+                let newStart = min(maxLen, insertLocation + (hasTrailingNewline ? 0 : 1))
+                let newLen = min(maxLen - newStart, (block as NSString).length)
+                setSelectedRange(NSRange(location: newStart, length: max(0, newLen)))
+            }
+        }
+    }
+
+    /// Moves the current line or multi-line selection up or down by one line (⌥↑ / ⌥↓).
+    func moveSelectedLines(up: Bool) {
+        let nsText = self.string as NSString
+        guard nsText.length > 0 else { return }
+        let sel = selectedRange()
+        let affectedRange = effectiveLineRange(for: sel, in: nsText)
+
+        if up {
+            guard affectedRange.location > 0 else { return }
+            let prevRange = nsText.lineRange(for: NSRange(location: affectedRange.location - 1, length: 0))
+            let prevText = nsText.substring(with: prevRange)
+            let blockText = nsText.substring(with: affectedRange)
+
+            let blockHadNL = blockText.hasSuffix("\n")
+            let prevNoNL = prevText.hasSuffix("\n") ? String(prevText.dropLast()) : prevText
+            let blockNoNL = blockHadNL ? String(blockText.dropLast()) : blockText
+
+            let combinedRange = NSRange(location: prevRange.location, length: prevRange.length + affectedRange.length)
+            let replacement = blockNoNL + "\n" + prevNoNL + (blockHadNL ? "\n" : "")
+
+            if shouldChangeText(in: combinedRange, replacementString: replacement) {
+                textStorage?.replaceCharacters(in: combinedRange, with: replacement)
+                didChangeText()
+                let newLoc = max(0, sel.location - prevRange.length)
+                let maxLen = (self.string as NSString).length
+                let clampedLoc = min(newLoc, maxLen)
+                let clampedLen = min(sel.length, max(0, maxLen - clampedLoc))
+                setSelectedRange(NSRange(location: clampedLoc, length: clampedLen))
+            }
+        } else {
+            let blockEnd = NSMaxRange(affectedRange)
+            guard blockEnd < nsText.length else { return }
+            let nextRange = nsText.lineRange(for: NSRange(location: blockEnd, length: 0))
+            let blockText = nsText.substring(with: affectedRange)
+            let nextText = nsText.substring(with: nextRange)
+
+            let nextHadNL = nextText.hasSuffix("\n")
+            let blockNoNL = blockText.hasSuffix("\n") ? String(blockText.dropLast()) : blockText
+            let nextNoNL = nextHadNL ? String(nextText.dropLast()) : nextText
+
+            let combinedRange = NSRange(location: affectedRange.location, length: affectedRange.length + nextRange.length)
+            let replacement = nextNoNL + "\n" + blockNoNL + (nextHadNL ? "\n" : "")
+
+            if shouldChangeText(in: combinedRange, replacementString: replacement) {
+                textStorage?.replaceCharacters(in: combinedRange, with: replacement)
+                didChangeText()
+                let shift = (nextNoNL as NSString).length + 1
+                let maxLen = (self.string as NSString).length
+                let clampedLoc = min(sel.location + shift, maxLen)
+                let clampedLen = min(sel.length, max(0, maxLen - clampedLoc))
+                setSelectedRange(NSRange(location: clampedLoc, length: clampedLen))
+            }
+        }
+    }
+
+    /// Deletes the entire current line or all lines in the selection (⇧⌘K).
+    func deleteSelectedLines() {
+        let nsText = self.string as NSString
+        guard nsText.length > 0 else { return }
+        let sel = selectedRange()
+        var deleteRange = effectiveLineRange(for: sel, in: nsText)
+
+        // If deleting the final line (no trailing newline) and there is a preceding newline, remove it too
+        let block = nsText.substring(with: deleteRange)
+        if !block.hasSuffix("\n"), deleteRange.location > 0 {
+            deleteRange.location -= 1
+            deleteRange.length += 1
+        }
+
+        if shouldChangeText(in: deleteRange, replacementString: "") {
+            textStorage?.replaceCharacters(in: deleteRange, with: "")
+            didChangeText()
+            let newLen = (self.string as NSString).length
+            let newCaret = min(deleteRange.location, newLen)
+            setSelectedRange(NSRange(location: newCaret, length: 0))
+        }
+    }
+
+    /// Indents the current line or selected lines by 4 spaces (⌘] / multi-line Tab).
+    func indentSelectedLines() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+        let affectedRange = effectiveLineRange(for: sel, in: nsText)
+        let block = nsText.substring(with: affectedRange)
+        let hasTrailingNewline = block.hasSuffix("\n")
+        var lines = block.components(separatedBy: "\n")
+        if hasTrailingNewline, lines.last == "" {
+            lines.removeLast()
+        }
+
+        let isMultiLine = lines.count > 1
+        let indented = lines.map { line -> String in
+            if isMultiLine && line.isEmpty { return line }
+            return "    " + line
+        }
+        let replacement = indented.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+
+        if shouldChangeText(in: affectedRange, replacementString: replacement) {
+            textStorage?.replaceCharacters(in: affectedRange, with: replacement)
+            didChangeText()
+            let repLen = (replacement as NSString).length
+            let maxLen = (self.string as NSString).length
+            if sel.length == 0 {
+                setSelectedRange(NSRange(location: min(maxLen, sel.location + 4), length: 0))
+            } else {
+                let end = min(maxLen, affectedRange.location + repLen)
+                setSelectedRange(NSRange(location: affectedRange.location, length: max(0, end - affectedRange.location)))
+            }
+        }
+    }
+
+    /// Outdents the current line or selected lines by up to 4 spaces or 1 tab (⌘[ / ⇧Tab).
+    func outdentSelectedLines() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+        let affectedRange = effectiveLineRange(for: sel, in: nsText)
+        let block = nsText.substring(with: affectedRange)
+        let hasTrailingNewline = block.hasSuffix("\n")
+        var lines = block.components(separatedBy: "\n")
+        if hasTrailingNewline, lines.last == "" {
+            lines.removeLast()
+        }
+
+        var firstLineRemoved = 0
+        let outdented = lines.enumerated().map { idx, line -> String in
+            if line.hasPrefix("\t") {
+                if idx == 0 { firstLineRemoved = 1 }
+                return String(line.dropFirst(1))
+            }
+            let leadingSpaces = line.prefix(4).prefix { $0 == " " }.count
+            if idx == 0 { firstLineRemoved = leadingSpaces }
+            return String(line.dropFirst(leadingSpaces))
+        }
+        let replacement = outdented.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+        guard replacement != block else { return }
+
+        if shouldChangeText(in: affectedRange, replacementString: replacement) {
+            textStorage?.replaceCharacters(in: affectedRange, with: replacement)
+            didChangeText()
+            let repLen = (replacement as NSString).length
+            let maxLen = (self.string as NSString).length
+            if sel.length == 0 {
+                let newCaret = max(affectedRange.location, min(maxLen, sel.location - firstLineRemoved))
+                setSelectedRange(NSRange(location: newCaret, length: 0))
+            } else {
+                let end = min(maxLen, affectedRange.location + repLen)
+                setSelectedRange(NSRange(location: affectedRange.location, length: max(0, end - affectedRange.location)))
+            }
+        }
+    }
+
+    /// Opens a new indented line directly below the current line from anywhere on the line (⌘↩).
+    func insertLineBelow() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+        let lineRange = nsText.lineRange(for: NSRange(location: min(NSMaxRange(sel), nsText.length), length: 0))
+        let lineText = nsText.substring(with: lineRange)
+        let hasNL = lineText.hasSuffix("\n")
+        let cleanLine = hasNL ? String(lineText.dropLast()) : lineText
+
+        let leadingSpaces = String(cleanLine.prefix { $0 == " " || $0 == "\t" })
+        let trimmed = cleanLine.trimmingCharacters(in: .whitespaces)
+        let extraIndent = (trimmed.hasSuffix("{") || trimmed.hasSuffix(":")) ? "    " : ""
+        let indent = leadingSpaces + extraIndent
+
+        let insertLocation = hasNL ? NSMaxRange(lineRange) - 1 : NSMaxRange(lineRange)
+        let insertion = "\n" + indent
+        let insertRange = NSRange(location: insertLocation, length: 0)
+
+        if shouldChangeText(in: insertRange, replacementString: insertion) {
+            textStorage?.replaceCharacters(in: insertRange, with: insertion)
+            didChangeText()
+            setSelectedRange(NSRange(location: insertLocation + (insertion as NSString).length, length: 0))
+        }
+    }
+
+    /// Opens a new indented line directly above the current line (⇧⌘↩).
+    func insertLineAbove() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+        let lineRange = nsText.lineRange(for: NSRange(location: min(sel.location, nsText.length), length: 0))
+        let lineText = nsText.substring(with: lineRange)
+        let leadingSpaces = String(lineText.prefix { $0 == " " || $0 == "\t" })
+
+        let insertion = leadingSpaces + "\n"
+        let insertRange = NSRange(location: lineRange.location, length: 0)
+
+        if shouldChangeText(in: insertRange, replacementString: insertion) {
+            textStorage?.replaceCharacters(in: insertRange, with: insertion)
+            didChangeText()
+            setSelectedRange(NSRange(location: lineRange.location + (leadingSpaces as NSString).length, length: 0))
+        }
+    }
+
+    /// Selects the current line, or extends selection to include the next line on repeated presses (⌘L).
+    func selectCurrentLine() {
+        let nsText = self.string as NSString
+        guard nsText.length > 0 else { return }
+        let sel = selectedRange()
+        if sel.length == 0 {
+            let lineRange = nsText.lineRange(for: sel)
+            setSelectedRange(lineRange)
+        } else {
+            let currentEnd = NSMaxRange(sel)
+            if currentEnd < nsText.length {
+                let nextLine = nsText.lineRange(for: NSRange(location: currentEnd, length: 0))
+                let combinedStart = nsText.lineRange(for: NSRange(location: sel.location, length: 0)).location
+                setSelectedRange(NSRange(location: combinedStart, length: NSMaxRange(nextLine) - combinedStart))
+            } else {
+                let lineRange = nsText.lineRange(for: sel)
+                setSelectedRange(lineRange)
             }
         }
     }

@@ -826,6 +826,79 @@ struct FormatterAndEditorTests {
         #expect(editor.textView.string == "let a = 1\n    let b = 2\nprint(a + b)")
     }
 
+    @Test("Editor line-editing shortcuts: duplicate, move, delete, indent/outdent, insert above/below, select line")
+    func editorLineEditingShortcuts() {
+        final class DummyDelegate: NSObject, NSTextViewDelegate {}
+        let delegate = DummyDelegate()
+        let editor = EditorContainerNSView(
+            initialText: "let first = 1\nlet second = 2\nlet third = 3",
+            fontSize: 13.5,
+            isDark: true,
+            delegate: delegate
+        )
+        let tv = editor.textView
+
+        // 1. Duplicate current line (caret on line 1)
+        tv.setSelectedRange(NSRange(location: 4, length: 0))
+        tv.performEditorAction(.duplicateLine)
+        #expect(tv.string == "let first = 1\nlet first = 1\nlet second = 2\nlet third = 3")
+
+        // 2. Delete duplicated line (⇧⌘K)
+        tv.performEditorAction(.deleteLine)
+        #expect(tv.string == "let first = 1\nlet second = 2\nlet third = 3")
+
+        // 3. Duplicate inline partial selection ("first")
+        tv.setSelectedRange(NSRange(location: 4, length: 5))
+        tv.performEditorAction(.duplicateLine)
+        #expect(tv.string == "let firstfirst = 1\nlet second = 2\nlet third = 3")
+
+        // Reset to clean 3-line buffer
+        tv.string = "alpha\nbeta\ngamma"
+
+        // 4. Move line down (line 1 -> line 2) and back up
+        tv.setSelectedRange(NSRange(location: 2, length: 0))
+        tv.performEditorAction(.moveLineDown)
+        #expect(tv.string == "beta\nalpha\ngamma")
+        tv.performEditorAction(.moveLineUp)
+        #expect(tv.string == "alpha\nbeta\ngamma")
+
+        // 5. Move last line up (handles missing trailing newline cleanly)
+        tv.setSelectedRange(NSRange(location: 12, length: 0))
+        tv.performEditorAction(.moveLineUp)
+        #expect(tv.string == "alpha\ngamma\nbeta")
+
+        // 6. Indent & outdent multi-line selection
+        tv.string = "line1\nline2\nline3"
+        tv.setSelectedRange(NSRange(location: 0, length: 11)) // "line1\nline2"
+        tv.performEditorAction(.indentLines)
+        #expect(tv.string == "    line1\n    line2\nline3")
+        tv.performEditorAction(.outdentLines)
+        #expect(tv.string == "line1\nline2\nline3")
+
+        // 7. Insert line below (auto-indents after `{`) and insert line above
+        tv.string = "    func run() {\n    }"
+        tv.setSelectedRange(NSRange(location: 6, length: 0)) // mid-line on line 1
+        tv.performEditorAction(.insertLineBelow)
+        #expect(tv.string == "    func run() {\n        \n    }")
+
+        tv.setSelectedRange(NSRange(location: 6, length: 0))
+        tv.performEditorAction(.insertLineAbove)
+        #expect(tv.string == "    \n    func run() {\n        \n    }")
+
+        // 8. Select line & extend to next line on repeated ⌘L
+        tv.string = "one\ntwo\nthree"
+        tv.setSelectedRange(NSRange(location: 1, length: 0))
+        tv.performEditorAction(.selectLine)
+        #expect(tv.selectedRange() == NSRange(location: 0, length: 4)) // "one\n"
+        tv.performEditorAction(.selectLine)
+        #expect(tv.selectedRange() == NSRange(location: 0, length: 8)) // "one\ntwo\n"
+
+        // 9. Delete last line removes preceding newline cleanly
+        tv.setSelectedRange(NSRange(location: 10, length: 0))
+        tv.performEditorAction(.deleteLine)
+        #expect(tv.string == "one\ntwo")
+    }
+
     @Test("Templates create notebooks and UpdateChecker compares semantic versions")
     func templatesAndVersionComparison() {
         let tmp = FileManager.default.temporaryDirectory

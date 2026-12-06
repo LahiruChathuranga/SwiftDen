@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.5.1-blue?style=flat-square" alt="Release v1.5.1" />
+    <img src="https://img.shields.io/badge/release-v1.5.2-blue?style=flat-square" alt="Release v1.5.2" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -80,7 +80,7 @@ Interactive, runnable developer guides designed to be explored live inside Swift
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftPane-1.5.1.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
+1. Download **`SwiftPane-1.5.2.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
 2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
 3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh
@@ -130,6 +130,12 @@ open Package.swift
 | `⌘.` | Stop Running Execution |
 | `⇧⌘R` | Toggle Auto-Run on Edit (0.85s debounce) |
 | `⌘/` | Toggle Line / Selection Comment |
+| `⌘D` / `⇧⌥↓` | Duplicate Line or Selection |
+| `⌥↑` / `⌥↓` | Move Line(s) Up / Down |
+| `⇧⌘K` | Delete Line(s) |
+| `⌘]` / `⌘[` | Indent / Outdent Line(s) (also `⇧Tab`) |
+| `⌘↩` / `⇧⌘↩` | Insert Indented Line Below / Above |
+| `⌘L` | Select Line (press again to extend) |
 | `⌘I` | Format Swift Code (`swift format`) |
 | `⌥⌘I` | Toggle Inline Results Margin |
 | `⌘F` | Find & Replace in Editor |

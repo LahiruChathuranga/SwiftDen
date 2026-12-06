@@ -25,7 +25,7 @@ public enum UpdateCheckerService {
     public static let repoSlug = "LahiruChathuranga/SwiftPane"
 
     public static var currentAppVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.5.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.5.2"
     }
 
     /// Compares two semantic version strings (e.g., "1.1.0" vs "1.2.0" or "v1.1.0").

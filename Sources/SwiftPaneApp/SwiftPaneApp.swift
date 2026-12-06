@@ -60,11 +60,6 @@ struct SwiftPaneApp: App {
                 }
                 .keyboardShortcut("i", modifiers: [.command])
 
-                Button("Toggle Comment") {
-                    NotificationCenter.default.post(name: .swiftPaneToggleComment, object: nil)
-                }
-                .keyboardShortcut("/", modifiers: [.command])
-
                 Button("Command Palette…") {
                     withAnimation(.snappy(duration: 0.18)) {
                         store.showCommandPalette.toggle()
@@ -103,7 +98,67 @@ struct SwiftPaneApp: App {
                 }
                 .keyboardShortcut("-", modifiers: [.command])
             }
+
+            CommandMenu("Editor") {
+                Button("Duplicate Line or Selection") {
+                    postEditorAction(.duplicateLine)
+                }
+                .keyboardShortcut("d", modifiers: [.command])
+
+                Button("Move Line Up") {
+                    postEditorAction(.moveLineUp)
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.option])
+
+                Button("Move Line Down") {
+                    postEditorAction(.moveLineDown)
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.option])
+
+                Button("Delete Line") {
+                    postEditorAction(.deleteLine)
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Insert Line Below") {
+                    postEditorAction(.insertLineBelow)
+                }
+                .keyboardShortcut(.return, modifiers: [.command])
+
+                Button("Insert Line Above") {
+                    postEditorAction(.insertLineAbove)
+                }
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+
+                Button("Select Line") {
+                    postEditorAction(.selectLine)
+                }
+                .keyboardShortcut("l", modifiers: [.command])
+
+                Divider()
+
+                Button("Indent") {
+                    postEditorAction(.indentLines)
+                }
+                .keyboardShortcut("]", modifiers: [.command])
+
+                Button("Outdent") {
+                    postEditorAction(.outdentLines)
+                }
+                .keyboardShortcut("[", modifiers: [.command])
+
+                Button("Toggle Comment") {
+                    postEditorAction(.toggleComment)
+                }
+                .keyboardShortcut("/", modifiers: [.command])
+            }
         }
+    }
+
+    private func postEditorAction(_ action: EditorCommandAction) {
+        NotificationCenter.default.post(name: .swiftPaneEditorAction, object: action.rawValue)
     }
 }
 
