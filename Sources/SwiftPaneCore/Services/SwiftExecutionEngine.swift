@@ -24,6 +24,8 @@ public final class SwiftExecutionEngine {
     private var activeProcess: Process?
     private var loadedHandles: [UnsafeMutableRawPointer] = []
     private var runGeneration: UInt64 = 0
+    private var typecheckProcess: Process?
+    private var typecheckGeneration: UInt64 = 0
 
     public let moduleCacheURL: URL
     public let buildScratchURL: URL
@@ -75,6 +77,104 @@ public final class SwiftExecutionEngine {
             proc.terminate()
         }
         activeProcess = nil
+    }
+
+    public func stopTypecheck() {
+        typecheckGeneration &+= 1
+        if let proc = typecheckProcess, proc.isRunning {
+            proc.terminate()
+        }
+        typecheckProcess = nil
+    }
+
+    /// Fast, non-executing live typecheck (`swiftc -typecheck`) using the persistent module cache.
+    /// Reports syntax and type errors before the user clicks Run.
+    public func typecheck(
+        code: String,
+        isSwiftUI: Bool,
+        onResult: @escaping @MainActor ([SwiftDiagnostic]) -> Void
+    ) {
+        stopTypecheck()
+        let generation = typecheckGeneration
+
+        // Skip bare swiftc typecheck when the script declares external Swift Package directives
+        // to avoid false "no such module" diagnostics before SwiftPM resolves them.
+        if !PackageDependencyResolver.parseDirectives(from: code).isEmpty {
+            onResult([])
+            return
+        }
+
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            onResult([])
+            return
+        }
+
+        let shortID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10)
+        let srcURL = buildScratchURL.appendingPathComponent("SPCheck_\(shortID).swift")
+        let userLineCount = max(1, code.components(separatedBy: "\n").count)
+
+        do {
+            try FileManager.default.createDirectory(at: buildScratchURL, withIntermediateDirectories: true)
+            try code.write(to: srcURL, atomically: true, encoding: .utf8)
+        } catch {
+            return
+        }
+
+        var args = [
+            "swiftc",
+            "-typecheck",
+            "-module-cache-path", moduleCacheURL.path
+        ]
+        if isSwiftUI {
+            args.append("-parse-as-library")
+        }
+        args.append(srcURL.path)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = args
+
+        let stderrPipe = Pipe()
+        process.standardOutput = Pipe()
+        process.standardError = stderrPipe
+
+        let errorAccumulator = LockedStringBuffer()
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if !data.isEmpty, let chunk = String(data: data, encoding: .utf8) {
+                errorAccumulator.append(chunk)
+            }
+        }
+
+        let srcFilename = srcURL.lastPathComponent
+        process.terminationHandler = { [weak self] _ in
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            if let s = String(data: remErr, encoding: .utf8), !s.isEmpty {
+                errorAccumulator.append(s)
+            }
+            let diags = Self.parseDiagnostics(
+                from: errorAccumulator.snapshot(),
+                sourceFilename: srcFilename,
+                maxLine: userLineCount
+            )
+            try? FileManager.default.removeItem(at: srcURL)
+
+            Task { @MainActor in
+                guard let self, self.typecheckGeneration == generation else { return }
+                self.typecheckProcess = nil
+                onResult(diags)
+            }
+        }
+
+        self.typecheckProcess = process
+        do {
+            try process.run()
+        } catch {
+            try? FileManager.default.removeItem(at: srcURL)
+            self.typecheckProcess = nil
+        }
     }
 
     /// Pre-warms SwiftUI & AppKit module caches in the background so user runs take ~0.48s.

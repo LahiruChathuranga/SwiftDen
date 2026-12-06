@@ -372,6 +372,35 @@ struct SwiftExecutionEngineTests {
         #expect(outcome.1[7]?.latestValue == "41")
     }
 
+    @Test("Live typecheck detects errors before running and clears when fixed")
+    func liveTypecheckDetectsErrorsBeforeRunning() async {
+        let engine = SwiftExecutionEngine()
+
+        let brokenCode = """
+        import Foundation
+        let count: Int = "not a number"
+        print(count)
+        """
+        let errorDiags: [SwiftDiagnostic] = await withCheckedContinuation { cont in
+            engine.typecheck(code: brokenCode, isSwiftUI: false) { diags in
+                cont.resume(returning: diags)
+            }
+        }
+        #expect(errorDiags.contains { $0.severity == .error && $0.line == 2 })
+
+        let fixedCode = """
+        import Foundation
+        let count: Int = 42
+        print(count)
+        """
+        let cleanDiags: [SwiftDiagnostic] = await withCheckedContinuation { cont in
+            engine.typecheck(code: fixedCode, isSwiftUI: false) { diags in
+                cont.resume(returning: diags)
+            }
+        }
+        #expect(cleanDiags.isEmpty)
+    }
+
     @Test("Resolves and executes a real local Swift Package dependency directive")
     func executesScriptWithLocalSwiftPackageDependency() async throws {
         let tmpRoot = FileManager.default.temporaryDirectory

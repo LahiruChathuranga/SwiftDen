@@ -42,6 +42,7 @@ public final class WorkspaceStore {
     private let storageURL: URL
     private let autoStartEnabled: Bool
     private var autoRunTask: Task<Void, Never>?
+    private var liveCheckTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
 
     public init(storageURL: URL? = nil, engine: SwiftExecutionEngine? = nil, autoStart: Bool = true) {
@@ -115,12 +116,41 @@ public final class WorkspaceStore {
         scheduleSave()
 
         if autoRunEnabled {
+            liveCheckTask?.cancel()
+            engine.stopTypecheck()
             autoRunTask?.cancel()
             autoRunTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(850))
                 guard !Task.isCancelled else { return }
                 runCurrentNotebook()
             }
+        } else if autoStartEnabled {
+            scheduleLiveTypecheck()
+        }
+    }
+
+    private func scheduleLiveTypecheck() {
+        liveCheckTask?.cancel()
+        engine.stopTypecheck()
+        liveCheckTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled, !isRunning else { return }
+            runLiveTypecheck()
+        }
+    }
+
+    /// Runs a fast background `swiftc -typecheck` on the current notebook without executing it,
+    /// updating inline diagnostics before the user clicks Run.
+    public func runLiveTypecheck() {
+        guard let notebook = currentNotebook, !isRunning else { return }
+        let targetID = notebook.id
+        let snapshotCode = notebook.code
+        engine.typecheck(code: snapshotCode, isSwiftUI: notebook.resolvesToSwiftUIPreview) { [weak self] diags in
+            guard let self,
+                  !self.isRunning,
+                  self.currentNotebook?.id == targetID,
+                  self.currentNotebook?.code == snapshotCode else { return }
+            self.diagnostics = diags
         }
     }
 
@@ -226,6 +256,8 @@ public final class WorkspaceStore {
 
     public func selectNotebook(_ notebook: PlaygroundNotebook) {
         guard selectedNotebookID != notebook.id else { return }
+        liveCheckTask?.cancel()
+        engine.stopTypecheck()
         selectedNotebookID = notebook.id
         diagnostics = []
         inlineResults = [:]
@@ -256,6 +288,8 @@ public final class WorkspaceStore {
 
     public func runCurrentNotebook() {
         guard let notebook = currentNotebook else { return }
+        liveCheckTask?.cancel()
+        engine.stopTypecheck()
         diagnostics = []
         inlineResults = [:]
         lastExitStatus = nil
