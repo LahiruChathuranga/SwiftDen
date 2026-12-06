@@ -113,6 +113,41 @@ open Package.swift
 | `⌘=` / `⌘-` | Increase / Decrease Editor Font Size |
 | `⇧⌘E` | Export Current Playground as `.swift` |
 
+## Reporting Issues
+
+Found a bug or have a feature idea? Open an issue on GitHub:
+
+- **Report a Bug**: [Open a Bug Report](https://github.com/LahiruChathuranga/SwiftPane/issues/new?template=bug_report.md) — include your macOS version, `swift --version`, steps to reproduce, and screenshots/console output if possible.
+- **Request a Feature**: [Open a Feature Request](https://github.com/LahiruChathuranga/SwiftPane/issues/new?template=feature_request.md) — describe the workflow or capability you'd like to see.
+- Please check [existing issues](https://github.com/LahiruChathuranga/SwiftPane/issues) first to avoid duplicates.
+
+## Contributing & Pull Requests
+
+SwiftPane is open source and contributions are very welcome!
+
+1. **Fork** the repo and clone your fork:
+   ```zsh
+   git clone https://github.com/<your-username>/SwiftPane.git
+   cd SwiftPane
+   ```
+2. **Create a branch** for your change:
+   ```zsh
+   git checkout -b feat/my-improvement
+   ```
+3. **Make your edits** and run the test suite to verify everything passes:
+   ```zsh
+   swift test
+   ```
+4. **Commit & push** your branch:
+   ```zsh
+   git add .
+   git commit -m "Add my improvement"
+   git push origin feat/my-improvement
+   ```
+5. **Open a Pull Request** against `main` on [LahiruChathuranga/SwiftPane](https://github.com/LahiruChathuranga/SwiftPane/pulls) — link any related issue (e.g. `Closes #12`) and attach screenshots for UI changes.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor guide and project structure.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
