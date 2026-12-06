@@ -62,6 +62,16 @@
 - **Clickable Error Chips**: Compiler errors and warnings appear as pills in the Console Drawer — click any pill to jump straight to that line in the editor.
 - **Local Notebook Library**: Automatically saved in `~/Library/Application Support/SwiftPane/notebooks_v1.json` with search, tag filters, pinning, duplication, and `.swift` file export.
 
+## Learn Swift with SwiftPane
+
+Interactive, runnable developer guides designed to be explored live inside SwiftPane's **Inspector** tab:
+
+| Guide | Topics Covered |
+| :--- | :--- |
+| [Memory, ARC & Copy-on-Write](docs/learn/MEMORY_AND_ARC.md) | Stack vs. Heap, real hex addresses, ARC retain counts, Retain Cycles (`weak` vs. `unowned`), Copy-on-Write (`Array`), `MemoryLayout<T>` |
+| [Concurrency, Threads & Queues](docs/learn/CONCURRENCY_AND_THREADS.md) | GCD Serial vs. Concurrent Queues, Swift 6 `async`/`await` & `TaskGroup`, Cooperative Thread Pool, `Actor` isolation, `@MainActor` hops |
+| [SwiftPane Power User Guide](docs/learn/SWIFTPANE_POWER_GUIDE.md) | `inspect` / `trace` / `span` helpers, `// package:` imports, `sourcekit-lsp` autocomplete, `⌘K` Command Palette, `@2x` PNG export, Theme Studio |
+
 ## Requirements
 
 - macOS 26.0+
