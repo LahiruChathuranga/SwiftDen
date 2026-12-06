@@ -31,6 +31,19 @@
 | :---: | :---: |
 | ![Dark Mode Live SwiftUI Preview](docs/screenshots/swiftpane-swiftui-preview.png) | ![Light Mode Script Runner](docs/screenshots/swiftpane-light-mode.png) |
 
+## Why SwiftPane? (vs. Xcode Playgrounds)
+
+| Capability | SwiftPane | Xcode Playgrounds |
+| :--- | :---: | :---: |
+| **Live Visual Memory Map** (Stack vs. Heap, `0x…` addresses, `MemoryLayout`) | ✅ Built-in | ❌ Requires Instruments |
+| **Automatic Retain Cycle & Leak Detector** (`Person ⇄ Apartment` + `Deallocated` badges) | ✅ Automatic on Run | ❌ Requires Instruments |
+| **Copy-on-Write (`Array`) Buffer Sharing & Split Visualization** | ✅ Built-in | ❌ Not available |
+| **Concurrency & Thread Swimlanes** (`Main Thread` vs. Cooperative Pool + RAM sparkline) | ✅ Built-in (`trace` / `span`) | ❌ Requires Instruments |
+| **1-Line Swift Package Imports** (`// package: url @ 1.2.0`) | ✅ Single-file comment | ❌ Requires Package/Project setup |
+| **Independent Preview Light/Dark Toggle & `@2x` PNG Snapshot Export** | ✅ 1-click Copy / Export | ❌ Not built-in |
+| **1-Click Visual Theme Studio** (8 Xcode-grade live swatches + Liquid Glass chrome) | ✅ Live popover | ⚠️ Settings menu only |
+| **App Footprint & Launch Speed** | ✅ ~3.5 MB, instant launch | ⚠️ Multi-GB IDE + indexing |
+
 ## Features
 
 - **Native Liquid Glass macOS Chrome & 8 Xcode-Style Editor Themes**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral studio backdrops, and **8 curated syntax color themes** (*SwiftPane Default*, *Xcode Civic*, *Xcode Dusk*, *Xcode Midnight*, *Xcode Sunset*, *Xcode Presentation*, *Solarized*, *Dracula*) switchable from the top-bar Palette menu or `⌘K`.
