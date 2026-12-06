@@ -295,9 +295,16 @@ public final class WorkspaceStore {
         if selectedTagFilter != "All", selectedTagFilter != newDoc.tag {
             selectedTagFilter = "All"
         }
+        autoRunTask?.cancel()
+        autoRunTask = nil
+        liveCheckTask?.cancel()
+        engine.stopTypecheck()
         diagnostics = []
         inlineResults = [:]
         runtimeInspection = .empty
+        if !newDoc.resolvesToSwiftUIPreview {
+            livePreviewNSView = nil
+        }
         saveImmediately()
         if autoStartEnabled {
             runCurrentNotebook()
@@ -316,11 +323,17 @@ public final class WorkspaceStore {
         if selectedTagFilter != "All", selectedTagFilter != newDoc.tag {
             selectedTagFilter = "All"
         }
+        autoRunTask?.cancel()
+        autoRunTask = nil
+        liveCheckTask?.cancel()
+        engine.stopTypecheck()
         diagnostics = []
         inlineResults = [:]
         runtimeInspection = .empty
         if newDoc.resolvesToSwiftUIPreview {
             showPreviewPane = true
+        } else {
+            livePreviewNSView = nil
         }
         saveImmediately()
         if autoStartEnabled {
@@ -349,6 +362,12 @@ public final class WorkspaceStore {
         let wasSelected = (selectedNotebookID == notebook.id)
         notebooks.removeAll { $0.id == notebook.id }
         if wasSelected {
+            autoRunTask?.cancel()
+            autoRunTask = nil
+            liveCheckTask?.cancel()
+            engine.stopTypecheck()
+            engine.stopCurrentRun()
+            isRunning = false
             selectedNotebookID = notebooks.first?.id
             diagnostics = []
             inlineResults = [:]
@@ -362,6 +381,8 @@ public final class WorkspaceStore {
 
     public func selectNotebook(_ notebook: PlaygroundNotebook) {
         guard selectedNotebookID != notebook.id else { return }
+        autoRunTask?.cancel()
+        autoRunTask = nil
         liveCheckTask?.cancel()
         engine.stopTypecheck()
         selectedNotebookID = notebook.id
@@ -370,6 +391,8 @@ public final class WorkspaceStore {
         runtimeInspection = .empty
         if notebook.resolvesToSwiftUIPreview {
             showPreviewPane = true
+        } else {
+            livePreviewNSView = nil
         }
         if autoStartEnabled {
             runCurrentNotebook()
@@ -400,6 +423,8 @@ public final class WorkspaceStore {
 
     public func runCurrentNotebook() {
         guard let notebook = currentNotebook else { return }
+        autoRunTask?.cancel()
+        autoRunTask = nil
         liveCheckTask?.cancel()
         engine.stopTypecheck()
         consoleFlushTask?.cancel()

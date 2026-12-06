@@ -805,6 +805,32 @@ struct FormatterAndEditorTests {
         #expect(store.consoleOutput.contains("trimmed to conserve memory"))
     }
 
+    @Test("Switching to script clears livePreviewNSView and deleting active notebook stops running state")
+    func workspaceStoreLifecycleCleanup() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPaneLifecycle_\(UUID().uuidString)/notebooks.json")
+        defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
+
+        let store = WorkspaceStore(storageURL: tmp, autoStart: false)
+        store.livePreviewNSView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+
+        // Creating a script notebook clears the old SwiftUI preview view
+        store.createNewNotebook(isSwiftUI: false)
+        #expect(store.livePreviewNSView == nil)
+
+        // Switching from a SwiftUI notebook back to a script notebook also clears livePreviewNSView
+        let scriptNB = store.currentNotebook!
+        store.createNewNotebook(isSwiftUI: true)
+        store.livePreviewNSView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        store.selectNotebook(scriptNB)
+        #expect(store.livePreviewNSView == nil)
+
+        // Deleting a running notebook resets isRunning cleanly
+        store.isRunning = true
+        store.deleteNotebook(scriptNB)
+        #expect(store.isRunning == false)
+    }
+
     @Test("Editor toggles single and multi-line comments cleanly")
     func editorTogglesComments() {
         final class DummyDelegate: NSObject, NSTextViewDelegate {}
