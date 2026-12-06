@@ -80,7 +80,9 @@
 
 ### Option 2: Homebrew Cask
 ```zsh
-brew install --cask https://raw.githubusercontent.com/LahiruChathuranga/SwiftPane/main/Casks/swiftpane.rb
+brew tap lahiruchathuranga/swiftpane https://github.com/LahiruChathuranga/SwiftPane
+brew trust lahiruchathuranga/swiftpane
+brew install --cask swiftpane
 ```
 
 *(Built-in update checker: choose **SwiftPane → Check for Updates…** or press `⌘K` → `Check for Updates`.)*

@@ -7,7 +7,7 @@ cask "swiftpane" do
   desc "Native macOS Swift & SwiftUI Playground IDE in Liquid Glass design"
   homepage "https://github.com/LahiruChathuranga/SwiftPane"
 
-  depends_on macos: ">= :tahoe"
+  depends_on macos: :tahoe
 
   app "SwiftPane.app"
 
