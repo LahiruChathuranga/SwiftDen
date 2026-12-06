@@ -18,14 +18,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/swiftpane-swiftui-preview.png" alt="SwiftPane Live SwiftUI Preview" width="900" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/swiftpane-swiftui-preview.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/swiftpane-light-mode.png" />
+    <img src="docs/screenshots/swiftpane-swiftui-preview.png" alt="SwiftPane Workspace" width="900" />
+  </picture>
 </p>
 
 ## Screenshots
 
-| Live SwiftUI Preview & Liquid Glass Workspace | Swift Script Runner & Inline Results Margin |
+| Dark Mode — Live SwiftUI Preview | Light Mode — Script Runner & Inline Results |
 | :---: | :---: |
-| ![Live SwiftUI Preview](docs/screenshots/swiftpane-swiftui-preview.png) | ![Swift Script Mode](docs/screenshots/swiftpane-script-mode.png) |
+| ![Dark Mode Live SwiftUI Preview](docs/screenshots/swiftpane-swiftui-preview.png) | ![Light Mode Script Runner](docs/screenshots/swiftpane-light-mode.png) |
 
 ## Features
 

@@ -85,7 +85,7 @@ struct ConsoleDrawerView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(.white.opacity(0.04))
+            .background(.primary.opacity(0.03))
 
             // Clickable Compiler Diagnostic Chips (Jump to Line)
             if !store.diagnostics.isEmpty {

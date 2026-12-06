@@ -218,9 +218,19 @@ public struct MainWorkspaceView: View {
                         }
                         Divider()
                         Button {
-                            store.colorSchemeOverride = effectiveIsDark ? .light : .dark
+                            store.colorSchemeOverride = nil
                         } label: {
-                            Label(effectiveIsDark ? "Switch to Light Mode" : "Switch to Dark Mode", systemImage: effectiveIsDark ? "sun.max" : "moon")
+                            Label("System Appearance", systemImage: store.colorSchemeOverride == nil ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                        }
+                        Button {
+                            store.colorSchemeOverride = .light
+                        } label: {
+                            Label("Light Mode", systemImage: store.colorSchemeOverride == .light ? "checkmark.circle.fill" : "sun.max")
+                        }
+                        Button {
+                            store.colorSchemeOverride = .dark
+                        } label: {
+                            Label("Dark Mode", systemImage: store.colorSchemeOverride == .dark ? "checkmark.circle.fill" : "moon")
                         }
                     } label: {
                         LiquidGlassOrbMenuLabel(systemImage: "paintpalette")
@@ -257,6 +267,8 @@ public struct MainWorkspaceView: View {
                 Text("\( (store.currentNotebook?.title ?? "Playground").replacingOccurrences(of: " ", with: "") ).swift")
                     .font(.system(.caption, design: .monospaced).weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
                 Spacer()
 
@@ -317,7 +329,7 @@ public struct MainWorkspaceView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(.white.opacity(0.04))
+            .background(.primary.opacity(0.03))
 
             Divider().opacity(0.22)
 

@@ -17,7 +17,11 @@ public final class WorkspaceStore {
     public var autoRunEnabled: Bool = false
     public var isFormatting: Bool = false
     public var studioTheme: StudioTheme = .systemTranslucent
-    public var colorSchemeOverride: ColorScheme? = .dark
+    public var colorSchemeOverride: ColorScheme? = WorkspaceStore.loadSavedColorScheme() {
+        didSet {
+            Self.saveColorScheme(colorSchemeOverride)
+        }
+    }
     public var editorFontSize: CGFloat = 13.5
 
     // Search & Filtering
@@ -403,6 +407,28 @@ public final class WorkspaceStore {
     }
 
     // MARK: - Local JSON Persistence
+
+    private static let appearanceDefaultsKey = "SwiftPaneAppearance"
+
+    private static func loadSavedColorScheme() -> ColorScheme? {
+        switch UserDefaults.standard.string(forKey: appearanceDefaultsKey) {
+        case "light": return .light
+        case "dark": return .dark
+        case "system": return nil
+        default: return nil
+        }
+    }
+
+    private static func saveColorScheme(_ scheme: ColorScheme?) {
+        let value: String
+        switch scheme {
+        case .light: value = "light"
+        case .dark: value = "dark"
+        case nil: value = "system"
+        @unknown default: value = "system"
+        }
+        UserDefaults.standard.set(value, forKey: appearanceDefaultsKey)
+    }
 
     private func loadNotebooks() {
         if let data = try? Data(contentsOf: storageURL),

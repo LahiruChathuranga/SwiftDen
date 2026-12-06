@@ -59,7 +59,7 @@ struct NotebookSidebarView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(.white.opacity(0.08), in: .capsule)
+            .background(.primary.opacity(0.07), in: .capsule)
             .padding(.horizontal, 12)
 
             // Tag Filter Strip

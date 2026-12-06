@@ -10,7 +10,7 @@ struct SwiftPaneApp: App {
     var body: some Scene {
         WindowGroup("SwiftPane") {
             MainWorkspaceView(store: store)
-                .background(TransparentWindowConfigurator())
+                .background(TransparentWindowConfigurator(colorScheme: store.colorSchemeOverride))
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 800)
@@ -97,18 +97,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private struct TransparentWindowConfigurator: NSViewRepresentable {
+    let colorScheme: ColorScheme?
+
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        Task { @MainActor in
-            if let window = view.window {
-                window.titlebarAppearsTransparent = true
-                window.titleVisibility = .hidden
-                window.isMovableByWindowBackground = false
-                window.backgroundColor = .clear
-            }
-        }
+        applyWindowStyle(to: view)
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        applyWindowStyle(to: nsView)
+    }
+
+    private func applyWindowStyle(to view: NSView) {
+        let scheme = colorScheme
+        Task { @MainActor in
+            guard let window = view.window else { return }
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = false
+            window.backgroundColor = .clear
+            switch scheme {
+            case .light:
+                window.appearance = NSAppearance(named: .aqua)
+            case .dark:
+                window.appearance = NSAppearance(named: .darkAqua)
+            case nil:
+                window.appearance = nil
+            @unknown default:
+                window.appearance = nil
+            }
+        }
+    }
 }
