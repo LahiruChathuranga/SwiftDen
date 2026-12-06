@@ -39,25 +39,12 @@ struct RuntimeInspectorView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
 
-            HStack(spacing: 8) {
-                if let memTpl = PlaygroundTemplate.all.first(where: { $0.id == "memory-arc-lab" }) {
-                    Button {
-                        store.createNotebook(from: memTpl)
-                    } label: {
-                        Label("Try ARC & Heap Demo", systemImage: "memorychip")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 12, verticalPadding: 6))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    demoButtons
                 }
-
-                if let concTpl = PlaygroundTemplate.all.first(where: { $0.id == "concurrency-swimlanes" }) {
-                    Button {
-                        store.createNotebook(from: concTpl)
-                    } label: {
-                        Label("Try Thread Swimlanes", systemImage: "cpu")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(SurfacePillButtonStyle(isActive: false, horizontalPadding: 12, verticalPadding: 6))
+                VStack(spacing: 8) {
+                    demoButtons
                 }
             }
             .padding(.top, 4)
@@ -65,6 +52,29 @@ struct RuntimeInspectorView: View {
         .padding(28)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var demoButtons: some View {
+        if let memTpl = PlaygroundTemplate.all.first(where: { $0.id == "memory-arc-lab" }) {
+            Button {
+                store.createNotebook(from: memTpl)
+            } label: {
+                Label("ARC & Heap Demo", systemImage: "memorychip")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 12, verticalPadding: 6))
+        }
+
+        if let concTpl = PlaygroundTemplate.all.first(where: { $0.id == "concurrency-swimlanes" }) {
+            Button {
+                store.createNotebook(from: concTpl)
+            } label: {
+                Label("Thread Swimlanes", systemImage: "cpu")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(SurfacePillButtonStyle(isActive: false, horizontalPadding: 12, verticalPadding: 6))
+        }
     }
 
     // MARK: - 1. Process Telemetry Strip + Sparkline
@@ -113,8 +123,11 @@ struct RuntimeInspectorView: View {
                     .font(.system(size: 9, weight: .heavy))
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text(value)
                     .font(.caption.monospacedDigit().weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
         }
@@ -332,18 +345,17 @@ struct RuntimeInspectorView: View {
                 .foregroundStyle(.secondary)
 
             // Referencing Stack Variables
-            HStack(spacing: 5) {
-                ForEach(group.referencingVariables) { ref in
-                    Button {
-                        store.jumpToLineRequest = ref.line
-                    } label: {
-                        Text(ref.name)
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.primary.opacity(0.09), in: .capsule)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(group.referencingVariables) { ref in
+                        Button {
+                            store.jumpToLineRequest = ref.line
+                        } label: {
+                            Text(ref.name)
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        }
+                        .buttonStyle(SurfacePillButtonStyle(isActive: false, horizontalPadding: 7, verticalPadding: 2))
                     }
-                    .buttonStyle(.plain)
                 }
             }
 

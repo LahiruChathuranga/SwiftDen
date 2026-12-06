@@ -21,7 +21,7 @@ public enum PreviewAppearanceMode: String, CaseIterable, Identifiable, Sendable 
 
 public enum RightPaneTab: String, CaseIterable, Identifiable, Sendable {
     case livePreview = "Preview"
-    case runtimeInspector = "Memory & Threads"
+    case runtimeInspector = "Inspector"
 
     public var id: String { rawValue }
 }

@@ -21,11 +21,15 @@ struct ConsoleDrawerView: View {
                     .font(.caption2.weight(.heavy))
                     .tracking(1.1)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 if errorCount > 0 {
                     Label("\(errorCount) Error\(errorCount == 1 ? "" : "s")", systemImage: "xmark.octagon.fill")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(.red.opacity(0.85), in: .capsule)
@@ -35,6 +39,8 @@ struct ConsoleDrawerView: View {
                     Label("\(warningCount) Warning\(warningCount == 1 ? "" : "s")", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.black)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(.orange.opacity(0.9), in: .capsule)
@@ -44,6 +50,8 @@ struct ConsoleDrawerView: View {
                     Label("Build Succeeded", systemImage: "checkmark.circle.fill")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.green)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
 
                 Spacer()

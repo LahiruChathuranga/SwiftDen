@@ -91,6 +91,8 @@ struct LiquidGlassCapsuleButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, horizontalPadding)
                 .frame(height: height)
                 .background(
@@ -184,6 +186,8 @@ struct SurfacePillButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(isActive ? .primary : (isHovered ? .primary : .secondary))
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)

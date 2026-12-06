@@ -39,7 +39,7 @@ public struct MainWorkspaceView: View {
 
                             if store.showPreviewPane {
                                 LivePreviewStageView(store: store)
-                                    .frame(minWidth: 300, idealWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                                    .frame(minWidth: 360, idealWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 280, maxHeight: .infinity)
@@ -321,6 +321,8 @@ public struct MainWorkspaceView: View {
                 Text("Swift 6.4")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.primary.opacity(0.06), in: .capsule)
