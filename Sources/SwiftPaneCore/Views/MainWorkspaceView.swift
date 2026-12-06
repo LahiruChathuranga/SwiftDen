@@ -4,6 +4,7 @@ public struct MainWorkspaceView: View {
     @Bindable var store: WorkspaceStore
     @Environment(\.colorScheme) private var systemColorScheme
     @Namespace private var toolbarNS
+    @State private var showThemePopover = false
 
     public init(store: WorkspaceStore) {
         self.store = store
@@ -227,45 +228,18 @@ public struct MainWorkspaceView: View {
                     .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showPreviewPane))
                     .help("Toggle Live SwiftUI Preview Pane (⌥⌘P)")
 
-                    // Studio & Editor Theme Picker
-                    Menu {
-                        Menu("Editor Theme (\(store.editorTheme.rawValue))") {
-                            Picker("Editor Theme", selection: $store.editorTheme) {
-                                ForEach(EditorColorTheme.allCases) { theme in
-                                    Label("\(theme.rawValue) (\(theme.badgeLabel))", systemImage: theme.symbol).tag(theme)
-                                }
-                            }
-                        }
-                        Divider()
-                        Picker("Studio Backdrop", selection: $store.studioTheme) {
-                            ForEach(StudioTheme.allCases) { theme in
-                                Label(theme.rawValue, systemImage: theme.symbol).tag(theme)
-                            }
-                        }
-                        Divider()
-                        Button {
-                            store.colorSchemeOverride = nil
-                        } label: {
-                            Label("System Appearance", systemImage: store.colorSchemeOverride == nil ? "checkmark.circle.fill" : "circle.lefthalf.filled")
-                        }
-                        Button {
-                            store.colorSchemeOverride = .light
-                        } label: {
-                            Label("Light Mode", systemImage: store.colorSchemeOverride == .light ? "checkmark.circle.fill" : "sun.max")
-                        }
-                        Button {
-                            store.colorSchemeOverride = .dark
-                        } label: {
-                            Label("Dark Mode", systemImage: store.colorSchemeOverride == .dark ? "checkmark.circle.fill" : "moon")
-                        }
+                    // Visual Theme Studio Popover (1-Click Live Preview)
+                    Button {
+                        showThemePopover.toggle()
                     } label: {
-                        LiquidGlassOrbMenuLabel(systemImage: "paintpalette")
+                        Image(systemName: "paintpalette")
+                            .font(.subheadline)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Editor Theme, Studio Backdrop & Appearance")
+                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: showThemePopover))
+                    .popover(isPresented: $showThemePopover, arrowEdge: .bottom) {
+                        ThemeStudioPopoverView(store: store, effectiveIsDark: effectiveIsDark)
+                    }
+                    .help("Themes & Appearance")
 
                     // Export .swift File
                     Button {
