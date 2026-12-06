@@ -83,32 +83,48 @@ struct RuntimeInspectorView: View {
     // MARK: - 1. Process Telemetry Strip + Sparkline
 
     private var telemetryHeader: some View {
-        HStack(spacing: 10) {
-            metricTile(
-                title: "PEAK MEMORY",
-                value: snapshot.peakMemoryMB > 0 ? String(format: "%.1f MB", snapshot.peakMemoryMB) : "—",
-                icon: "memorychip",
-                tint: .cyan
-            )
-            metricTile(
-                title: "THREADS",
-                value: "\(max(1, snapshot.peakThreadCount))",
-                icon: "cpu",
-                tint: .purple
-            )
-            metricTile(
-                title: "RUNTIME",
-                value: String(format: "%.0f ms", snapshot.totalDurationMs),
-                icon: "stopwatch",
-                tint: .orange
-            )
+        VStack(spacing: 8) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 108), spacing: 8)],
+                spacing: 8
+            ) {
+                metricTile(
+                    title: "MEMORY",
+                    value: snapshot.peakMemoryMB > 0 ? String(format: "%.1f MB", snapshot.peakMemoryMB) : "—",
+                    icon: "memorychip",
+                    tint: .cyan
+                )
+                metricTile(
+                    title: "THREADS",
+                    value: "\(max(1, snapshot.peakThreadCount))",
+                    icon: "cpu",
+                    tint: .purple
+                )
+                metricTile(
+                    title: "RUNTIME",
+                    value: String(format: "%.0f ms", snapshot.totalDurationMs),
+                    icon: "stopwatch",
+                    tint: .orange
+                )
+            }
 
             if snapshot.telemetry.count >= 2 {
-                memorySparkline(samples: snapshot.telemetry)
-                    .frame(width: 96, height: 42)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
+                HStack(spacing: 8) {
+                    Text("RAM")
+                        .font(.system(size: 9, weight: .heavy))
+                        .tracking(0.6)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    memorySparkline(samples: snapshot.telemetry)
+                        .frame(height: 22)
+                    Text(String(format: "%.1f MB peak", snapshot.peakMemoryMB))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 10))
             }
         }
     }
@@ -194,25 +210,26 @@ struct RuntimeInspectorView: View {
             Image(systemName: icon)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
-                .background(tint.opacity(0.14), in: .rect(cornerRadius: 7))
+                .frame(width: 22, height: 22)
+                .background(tint.opacity(0.14), in: .rect(cornerRadius: 6))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 9, weight: .heavy))
-                    .tracking(0.8)
+                    .tracking(0.5)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(value)
                     .font(.caption.monospacedDigit().weight(.bold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 11))
     }
 
     private func memorySparkline(samples: [ProcessTelemetrySample]) -> some View {
