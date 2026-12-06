@@ -67,7 +67,58 @@ struct CommandPaletteView: View {
                 icon: "text.quote",
                 shortcut: "⌘/",
                 category: "Actions",
-                action: { NotificationCenter.default.post(name: .swiftPaneToggleComment, object: nil) }
+                action: {
+                    NotificationCenter.default.post(
+                        name: .swiftPaneEditorAction,
+                        object: EditorCommandAction.toggleComment.rawValue,
+                        userInfo: ["focusEditor": true]
+                    )
+                }
+            ),
+            PaletteItem(
+                id: "act-duplicate-line",
+                title: "Duplicate Line or Selection",
+                subtitle: "Duplicate the current line or inline selection",
+                icon: "plus.square.on.square",
+                shortcut: "⌘D",
+                category: "Actions",
+                action: {
+                    NotificationCenter.default.post(
+                        name: .swiftPaneEditorAction,
+                        object: EditorCommandAction.duplicateLine.rawValue,
+                        userInfo: ["focusEditor": true]
+                    )
+                }
+            ),
+            PaletteItem(
+                id: "act-next-occurrence",
+                title: "Add Next Occurrence (Multi-Cursor)",
+                subtitle: "Select word or add next match for simultaneous editing",
+                icon: "character.cursor.ibeam",
+                shortcut: "⌥⌘E",
+                category: "Actions",
+                action: {
+                    NotificationCenter.default.post(
+                        name: .swiftPaneEditorAction,
+                        object: EditorCommandAction.addNextOccurrence.rawValue,
+                        userInfo: ["focusEditor": true]
+                    )
+                }
+            ),
+            PaletteItem(
+                id: "act-quick-help",
+                title: "Show Quick Help (sourcekit-lsp)",
+                subtitle: "Inspect Swift type signature & docs at cursor",
+                icon: "questionmark.circle",
+                shortcut: "⌃⌘/",
+                category: "Actions",
+                action: {
+                    NotificationCenter.default.post(
+                        name: .swiftPaneEditorAction,
+                        object: EditorCommandAction.showQuickHelp.rawValue,
+                        userInfo: ["focusEditor": true]
+                    )
+                }
             ),
             PaletteItem(
                 id: "act-autorun",

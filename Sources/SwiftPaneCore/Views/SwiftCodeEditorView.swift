@@ -174,11 +174,19 @@ final class EditorContainerNSView: NSView {
     }
 
     @objc private func handleToggleComment(_ notification: Notification) {
+        let forceFocus = (notification.userInfo?["focusEditor"] as? Bool) == true
+        if forceFocus, window?.isKeyWindow == true {
+            window?.makeFirstResponder(textView)
+        }
         guard window?.firstResponder === textView else { return }
         textView.toggleCommentSelection()
     }
 
     @objc private func handleEditorAction(_ notification: Notification) {
+        let forceFocus = (notification.userInfo?["focusEditor"] as? Bool) == true
+        if forceFocus, window?.isKeyWindow == true {
+            window?.makeFirstResponder(textView)
+        }
         guard window?.firstResponder === textView else { return }
         guard let raw = notification.object as? String,
               let action = EditorCommandAction(rawValue: raw) else { return }
