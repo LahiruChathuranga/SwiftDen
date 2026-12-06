@@ -60,18 +60,16 @@ struct ConsoleDrawerView: View {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.caption2.weight(.semibold))
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+                .buttonStyle(SurfacePillButtonStyle(isActive: copied, horizontalPadding: 9, verticalPadding: 4))
 
                 Button {
                     store.consoleOutput = ""
                     store.diagnostics = []
                 } label: {
                     Image(systemName: "trash")
-                        .font(.caption2)
+                        .font(.caption2.weight(.semibold))
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+                .buttonStyle(SurfaceIconButtonStyle(size: 24))
                 .help("Clear Console")
 
                 Button {
@@ -82,8 +80,7 @@ struct ConsoleDrawerView: View {
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.bold))
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+                .buttonStyle(SurfaceIconButtonStyle(size: 24))
                 .help("Hide Console")
             }
             .padding(.horizontal, 14)
@@ -107,14 +104,15 @@ struct ConsoleDrawerView: View {
                                         .font(.caption2)
                                         .lineLimit(1)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(
-                                    Capsule()
-                                        .fill((diag.severity == .error ? Color.red : Color.orange).opacity(0.16))
-                                )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(
+                                SurfacePillButtonStyle(
+                                    isActive: true,
+                                    tint: diag.severity == .error ? .red : .orange,
+                                    horizontalPadding: 10,
+                                    verticalPadding: 5
+                                )
+                            )
                         }
                     }
                     .padding(.horizontal, 14)

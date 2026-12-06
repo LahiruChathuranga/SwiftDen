@@ -44,9 +44,8 @@ struct LivePreviewStageView: View {
                 } label: {
                     Image(systemName: showGrid ? "grid" : "square")
                         .font(.caption.weight(.semibold))
-                        .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(SurfaceIconButtonStyle(isActive: showGrid, size: 26))
                 .help("Toggle alignment grid")
 
                 Button {
@@ -54,9 +53,8 @@ struct LivePreviewStageView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption.weight(.semibold))
-                        .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(SurfaceIconButtonStyle(size: 26))
                 .help("Rebuild Live Preview (⌘R)")
             }
             .padding(.horizontal, 14)
@@ -83,7 +81,8 @@ struct LivePreviewStageView: View {
                         Button("Run Script (⌘R)") {
                             store.runCurrentNotebook()
                         }
-                        .buttonStyle(.glass)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 14, verticalPadding: 7))
                     }
                     .padding(28)
                     .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -128,7 +127,8 @@ struct LivePreviewStageView: View {
                         Button("Build & Preview (⌘R)") {
                             store.runCurrentNotebook()
                         }
-                        .buttonStyle(.glass)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 14, verticalPadding: 7))
                     }
                     .padding(26)
                     .glassEffect(.regular, in: .rect(cornerRadius: 22))

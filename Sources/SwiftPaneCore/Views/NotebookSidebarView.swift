@@ -25,12 +25,12 @@ struct NotebookSidebarView: View {
                         Label("New Swift Script", systemImage: "terminal")
                     }
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.caption.weight(.bold))
-                        .frame(width: 26, height: 26)
+                    SurfaceIconMenuLabel(systemImage: "plus", size: 26)
                 }
-                .menuStyle(.borderlessButton)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help("Create New Playground (⌘N)")
             }
             .padding(.horizontal, 14)
@@ -51,6 +51,8 @@ struct NotebookSidebarView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                 }
@@ -72,14 +74,8 @@ struct NotebookSidebarView: View {
                         } label: {
                             Text(tag)
                                 .font(.caption2.weight(active ? .bold : .medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(
-                                    Capsule()
-                                        .fill(active ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05))
-                                )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfacePillButtonStyle(isActive: active, horizontalPadding: 10, verticalPadding: 4))
                     }
                 }
                 .padding(.horizontal, 12)

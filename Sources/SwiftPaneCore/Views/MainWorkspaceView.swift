@@ -71,15 +71,9 @@ public struct MainWorkspaceView: View {
                 } label: {
                     Image(systemName: "sidebar.left")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 34, height: 34)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .overlay(
-                    Circle()
-                        .strokeBorder(.primary.opacity(store.showSidebar ? 0.28 : 0.0), lineWidth: 1)
-                )
-                .help("Toggle Playgrounds Sidebar")
+                .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showSidebar))
+                .help("Toggle Playgrounds Sidebar (⌘0)")
 
                 // Editable Playground Title + Execution Mode Pill
                 if let current = store.currentNotebook {
@@ -123,8 +117,13 @@ public struct MainWorkspaceView: View {
                                     .font(.system(size: 8, weight: .bold))
                             }
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .contentShape(.capsule)
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
                         .fixedSize()
                     }
                     .padding(.horizontal, 14)
@@ -146,12 +145,10 @@ public struct MainWorkspaceView: View {
                                 Text("Stop")
                                     .font(.subheadline.weight(.bold))
                             }
-                            .padding(.horizontal, 16)
-                            .frame(height: 36)
                         }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.tint(.red.opacity(0.42)).interactive(), in: .capsule)
+                        .buttonStyle(LiquidGlassCapsuleButtonStyle(tint: .red.opacity(0.42), horizontalPadding: 16))
                         .glassEffectID("runButton", in: toolbarNS)
+                        .help("Stop Running Execution (⌘.)")
                     } else {
                         Button {
                             store.runCurrentNotebook()
@@ -161,11 +158,8 @@ public struct MainWorkspaceView: View {
                                 Text("Run")
                                     .font(.subheadline.weight(.bold))
                             }
-                            .padding(.horizontal, 18)
-                            .frame(height: 36)
                         }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.tint(.accentColor.opacity(0.22)).interactive(), in: .capsule)
+                        .buttonStyle(LiquidGlassCapsuleButtonStyle(tint: .accentColor.opacity(0.26), horizontalPadding: 18))
                         .glassEffectID("runButton", in: toolbarNS)
                         .help("Compile & Run Playground (⌘R)")
                     }
@@ -180,17 +174,11 @@ public struct MainWorkspaceView: View {
                                 .foregroundStyle(store.autoRunEnabled ? .primary : .secondary)
                             Text("Auto")
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(store.autoRunEnabled ? .primary : .secondary)
                         }
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(.primary.opacity(store.autoRunEnabled ? 0.30 : 0.0), lineWidth: 1)
-                    )
-                    .help("Automatically run 0.85s after typing pauses")
+                    .buttonStyle(LiquidGlassCapsuleButtonStyle(isActive: store.autoRunEnabled, horizontalPadding: 12))
+                    .help("Automatically run 0.85s after typing pauses (⇧⌘R)")
                 }
 
                 Spacer(minLength: 8)
@@ -205,14 +193,8 @@ public struct MainWorkspaceView: View {
                     } label: {
                         Image(systemName: "rectangle.bottomhalf.inset.filled")
                             .font(.subheadline)
-                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(.primary.opacity(store.showConsoleDrawer ? 0.28 : 0.0), lineWidth: 1)
-                    )
+                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showConsoleDrawer))
                     .help("Toggle Console Drawer (⇧⌘Y)")
 
                     // Live Preview Split Toggle
@@ -223,14 +205,8 @@ public struct MainWorkspaceView: View {
                     } label: {
                         Image(systemName: "rectangle.righthalf.inset.filled")
                             .font(.subheadline)
-                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(.primary.opacity(store.showPreviewPane ? 0.28 : 0.0), lineWidth: 1)
-                    )
+                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showPreviewPane))
                     .help("Toggle Live SwiftUI Preview Pane (⌥⌘P)")
 
                     // Studio Theme Picker
@@ -247,12 +223,12 @@ public struct MainWorkspaceView: View {
                             Label(effectiveIsDark ? "Switch to Light Mode" : "Switch to Dark Mode", systemImage: effectiveIsDark ? "sun.max" : "moon")
                         }
                     } label: {
-                        Image(systemName: "paintpalette")
-                            .font(.subheadline)
-                            .frame(width: 34, height: 34)
+                        LiquidGlassOrbMenuLabel(systemImage: "paintpalette")
                     }
-                    .menuStyle(.borderlessButton)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                     .help("Studio Backdrop & Appearance")
 
                     // Export .swift File
@@ -261,10 +237,8 @@ public struct MainWorkspaceView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                             .font(.subheadline)
-                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .buttonStyle(LiquidGlassOrbButtonStyle())
                     .help("Export .swift File (⇧⌘E)")
                 }
             }
@@ -298,12 +272,8 @@ public struct MainWorkspaceView: View {
                         Text("Format")
                     }
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.primary.opacity(0.06), in: .capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfacePillButtonStyle(horizontalPadding: 9, verticalPadding: 4))
                 .disabled(store.isFormatting)
                 .help("Format Swift code with swift-format (⌘I)")
 
@@ -314,20 +284,16 @@ public struct MainWorkspaceView: View {
                 } label: {
                     Image(systemName: "sidebar.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(store.showInlineResults ? .primary : .secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.primary.opacity(store.showInlineResults ? 0.12 : 0.05), in: .capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfaceIconButtonStyle(isActive: store.showInlineResults, size: 24))
                 .help("Toggle Inline Results Margin (⌥⌘I)")
 
                 Text("Swift 6.4")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(.white.opacity(0.07), in: .capsule)
+                    .padding(.vertical, 3)
+                    .background(.primary.opacity(0.06), in: .capsule)
 
                 HStack(spacing: 2) {
                     Button {
@@ -335,20 +301,19 @@ public struct MainWorkspaceView: View {
                     } label: {
                         Image(systemName: "minus")
                             .font(.system(size: 10, weight: .bold))
-                            .frame(width: 22, height: 20)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                    .help("Decrease Font Size (⌘-)")
 
                     Button {
                         store.editorFontSize = min(24, store.editorFontSize + 1)
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 10, weight: .bold))
-                            .frame(width: 22, height: 20)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                    .help("Increase Font Size (⌘=)")
                 }
-                .background(.white.opacity(0.07), in: .capsule)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
