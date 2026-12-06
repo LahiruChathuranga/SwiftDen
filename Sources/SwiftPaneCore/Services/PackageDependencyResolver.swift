@@ -57,30 +57,41 @@ public enum PackageDependencyResolver {
                 remainder = String(remainder[..<prodRange.lowerBound]).trimmingCharacters(in: .whitespaces)
             }
 
-            if remainder.hasPrefix("http://") || remainder.hasPrefix("https://") || remainder.hasPrefix("git@") {
+            if remainder.hasPrefix("https://") || remainder.hasPrefix("git@") {
                 // Search backwards for version separator `@` after any `git@` prefix
                 let searchStart = remainder.hasPrefix("git@")
                     ? remainder.index(remainder.startIndex, offsetBy: 4)
                     : remainder.startIndex
+                let urlPart: String
+                let verPart: String
                 if let atRange = remainder.range(of: "@", options: .backwards, range: searchStart..<remainder.endIndex) {
-                    let urlPart = String(remainder[..<atRange.lowerBound]).trimmingCharacters(in: .whitespaces)
-                    let verPart = String(remainder[atRange.upperBound...]).trimmingCharacters(in: .whitespaces)
-                    results.append(
-                        PackageDependencyDirective(
-                            source: .remoteURL(url: urlPart, version: verPart.isEmpty ? "1.0.0" : verPart),
-                            explicitProductName: explicitProduct
-                        )
-                    )
+                    urlPart = String(remainder[..<atRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    verPart = String(remainder[atRange.upperBound...]).trimmingCharacters(in: .whitespaces)
                 } else {
-                    results.append(
-                        PackageDependencyDirective(
-                            source: .remoteURL(url: remainder, version: "1.0.0"),
-                            explicitProductName: explicitProduct
-                        )
-                    )
+                    urlPart = remainder
+                    verPart = "1.0.0"
                 }
+                let finalVersion = verPart.isEmpty ? "1.0.0" : verPart
+                guard isSafeManifestValue(urlPart),
+                      isSafeVersionString(finalVersion),
+                      explicitProduct.map(isSafeIdentifier) ?? true else {
+                    continue
+                }
+                results.append(
+                    PackageDependencyDirective(
+                        source: .remoteURL(url: urlPart, version: finalVersion),
+                        explicitProductName: explicitProduct
+                    )
+                )
+            } else if remainder.hasPrefix("http://") {
+                // Disallow plaintext HTTP package URLs to prevent MITM tampering
+                continue
             } else {
                 let expanded = (remainder as NSString).expandingTildeInPath
+                guard isSafeManifestValue(expanded),
+                      explicitProduct.map(isSafeIdentifier) ?? true else {
+                    continue
+                }
                 results.append(
                     PackageDependencyDirective(
                         source: .localPath(expanded),
@@ -93,19 +104,50 @@ public enum PackageDependencyResolver {
         return results
     }
 
+    private static func isSafeManifestValue(_ value: String) -> Bool {
+        guard !value.isEmpty else { return false }
+        let forbidden = CharacterSet(charactersIn: "\"\\\n\r\0")
+        return value.rangeOfCharacter(from: forbidden) == nil
+    }
+
+    private static func isSafeVersionString(_ value: String) -> Bool {
+        guard !value.isEmpty else { return false }
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-+")
+        return value.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static func isSafeIdentifier(_ value: String) -> Bool {
+        guard !value.isEmpty else { return false }
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-")
+        return value.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static func escapeSwiftStringLiteral(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\r", with: "")
+    }
+
     /// Generates a Package.swift manifest for running a playground script with declared package dependencies.
     public static func generateManifest(for directives: [PackageDependencyDirective]) -> String {
         let depLines = directives.map { dir -> String in
             switch dir.source {
             case .localPath(let path):
-                return "        .package(path: \"\(path)\")"
+                let safePath = escapeSwiftStringLiteral(path)
+                return "        .package(path: \"\(safePath)\")"
             case .remoteURL(let url, let version):
-                return "        .package(url: \"\(url)\", from: \"\(version)\")"
+                let safeURL = escapeSwiftStringLiteral(url)
+                let safeVer = escapeSwiftStringLiteral(version)
+                return "        .package(url: \"\(safeURL)\", from: \"\(safeVer)\")"
             }
         }.joined(separator: ",\n")
 
         let targetDepLines = directives.map { dir -> String in
-            "                .product(name: \"\(dir.productName)\", package: \"\(dir.packageName)\")"
+            let safeProduct = escapeSwiftStringLiteral(dir.productName)
+            let safePackage = escapeSwiftStringLiteral(dir.packageName)
+            return "                .product(name: \"\(safeProduct)\", package: \"\(safePackage)\")"
         }.joined(separator: ",\n")
 
         return """

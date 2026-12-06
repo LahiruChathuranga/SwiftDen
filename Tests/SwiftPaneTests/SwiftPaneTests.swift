@@ -1034,6 +1034,37 @@ struct FormatterAndEditorTests {
         #expect(directives[0].productName == "Algorithms")
     }
 
+    @Test("Security: PackageDependencyResolver blocks manifest injection and plaintext HTTP, UpdateChecker validates GitHub HTTPS URLs")
+    func securityHardeningChecks() {
+        // 1. Plaintext HTTP and quote-escape injection payloads are rejected
+        let malicious = """
+        // package: http://insecure.example.com/pkg.git @ 1.0.0
+        // package: https://github.com/evil/repo.git") + system("id") // @ 1.0.0
+        // package: /tmp/local") + evil()
+        // package: https://github.com/apple/swift-algorithms.git @ 1.2.0 product: Bad"Name
+        // package: https://github.com/apple/swift-algorithms.git @ 1.2.0 product: Algorithms
+        """
+        let directives = PackageDependencyResolver.parseDirectives(from: malicious)
+        #expect(directives.count == 1)
+        #expect(directives[0].productName == "Algorithms")
+
+        // 2. Direct manifest generation still escapes quotes/backslashes if constructed programmatically
+        let crafted = PackageDependencyDirective(
+            source: .localPath("/tmp/a\"b\\c"),
+            explicitProductName: "Prod\"X"
+        )
+        let manifest = PackageDependencyResolver.generateManifest(for: [crafted])
+        #expect(manifest.contains(#"/tmp/a\"b\\c"#))
+        #expect(manifest.contains(#"Prod\"X"#))
+
+        // 3. UpdateCheckerService only trusts HTTPS URLs under LahiruChathuranga/SwiftPane on github.com
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://github.com/LahiruChathuranga/SwiftPane/releases/tag/v1.6.3")!) == true)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "http://github.com/LahiruChathuranga/SwiftPane/releases/tag/v1.6.3")!) == false)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://evil.example.com/LahiruChathuranga/SwiftPane/releases")!) == false)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://github.com/otheruser/otherrepo/releases/tag/v1.0.0")!) == false)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "file:///Applications/Calculator.app")!) == false)
+    }
+
     @Test("All EditorColorThemes produce distinct syntax palettes and apply cleanly to editor")
     func allEditorColorThemesApplyCleanly() {
         let highlighter = SwiftSyntaxHighlighter()

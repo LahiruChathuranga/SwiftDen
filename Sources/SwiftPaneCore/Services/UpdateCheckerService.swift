@@ -52,6 +52,12 @@ public enum UpdateCheckerService {
         return cleaned.split(separator: ".").map { Int($0) ?? 0 }
     }
 
+    public static func isTrustedReleaseURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https" else { return false }
+        guard let host = url.host?.lowercased(), host == "github.com" else { return false }
+        return url.path.lowercased().hasPrefix("/\(repoSlug.lowercased())/")
+    }
+
     public static func checkForUpdates(currentVersion: String = currentAppVersion) async -> UpdateCheckResult {
         guard let url = URL(string: "https://api.github.com/repos/\(repoSlug)/releases/latest") else {
             return .failed("Invalid update URL.")
@@ -75,8 +81,8 @@ public enum UpdateCheckerService {
 
             let decoded = try JSONDecoder().decode(GitHubRelease.self, from: data)
             let normalized = decoded.tag_name.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
-            guard let releaseURL = URL(string: decoded.html_url) else {
-                return .failed("Invalid release URL.")
+            guard let releaseURL = URL(string: decoded.html_url), isTrustedReleaseURL(releaseURL) else {
+                return .failed("Untrusted or invalid release URL.")
             }
 
             let info = ReleaseInfo(
