@@ -174,12 +174,12 @@ final class EditorContainerNSView: NSView {
     }
 
     @objc private func handleToggleComment(_ notification: Notification) {
-        guard window?.firstResponder === textView || window?.isKeyWindow == true else { return }
+        guard window?.firstResponder === textView else { return }
         textView.toggleCommentSelection()
     }
 
     @objc private func handleEditorAction(_ notification: Notification) {
-        guard window?.firstResponder === textView || window?.isKeyWindow == true else { return }
+        guard window?.firstResponder === textView else { return }
         guard let raw = notification.object as? String,
               let action = EditorCommandAction(rawValue: raw) else { return }
         textView.performEditorAction(action)
@@ -495,6 +495,10 @@ final class CodeNSTextView: NSTextView {
 
     override func resignFirstResponder() -> Bool {
         dismissCompletions()
+        quickHelpTask?.cancel()
+        quickHelpTask = nil
+        quickHelpPopover?.close()
+        quickHelpPopover = nil
         return super.resignFirstResponder()
     }
 
@@ -1431,6 +1435,12 @@ final class CodeNSTextView: NSTextView {
             return NSRect(x: origin.x, y: origin.y, width: 1.5, height: max(16, editorFontSize * 1.25))
         }
         let isAtEnd = charIndex >= nsText.length
+        if isAtEnd, self.string.hasSuffix("\n") {
+            let extra = layoutManager.extraLineFragmentRect
+            if extra.height > 0 {
+                return NSRect(x: origin.x + extra.minX, y: origin.y + extra.minY, width: 1.5, height: max(14, extra.height))
+            }
+        }
         let probeIdx = isAtEnd ? nsText.length - 1 : max(0, charIndex)
         let glyphIdx = layoutManager.glyphIndexForCharacter(at: probeIdx)
         guard glyphIdx < layoutManager.numberOfGlyphs else {
@@ -1444,13 +1454,21 @@ final class CodeNSTextView: NSTextView {
     }
 
     private func setMultiCursors(_ ranges: [NSRange]) {
-        let sorted = ranges.sorted { $0.location < $1.location }
-        if sorted.count > 1 {
-            multiCursorRanges = sorted
-            setSelectedRange(sorted[0])
+        let sorted = ranges.sorted {
+            $0.location == $1.location ? $0.length < $1.length : $0.location < $1.location
+        }
+        var deduped: [NSRange] = []
+        for r in sorted {
+            if deduped.last != r {
+                deduped.append(r)
+            }
+        }
+        if deduped.count > 1 {
+            multiCursorRanges = deduped
+            setSelectedRange(deduped[0])
         } else {
             multiCursorRanges = []
-            if let only = sorted.first {
+            if let only = deduped.first {
                 setSelectedRange(only)
             }
         }
@@ -1488,26 +1506,26 @@ final class CodeNSTextView: NSTextView {
         let needle = nsText.substring(with: primary)
         guard !needle.isEmpty else { return }
 
-        let searchStart = NSMaxRange(ranges.last ?? primary)
-        var nextMatch = NSRange(location: NSNotFound, length: 0)
-
-        if searchStart < nsText.length {
-            nextMatch = nsText.range(
+        // Collect all non-overlapping matches in the document so wrap-around never skips middle matches
+        var allMatches: [NSRange] = []
+        var cursor = 0
+        while cursor < nsText.length {
+            let found = nsText.range(
                 of: needle,
                 options: [],
-                range: NSRange(location: searchStart, length: nsText.length - searchStart)
+                range: NSRange(location: cursor, length: nsText.length - cursor)
             )
-        }
-        // Wrap around to top of document if not found below
-        if nextMatch.location == NSNotFound && primary.location > 0 {
-            nextMatch = nsText.range(
-                of: needle,
-                options: [],
-                range: NSRange(location: 0, length: primary.location)
-            )
+            guard found.location != NSNotFound else { break }
+            allMatches.append(found)
+            cursor = max(NSMaxRange(found), cursor + 1)
         }
 
-        guard nextMatch.location != NSNotFound, !ranges.contains(nextMatch) else { return }
+        let lastEnd = NSMaxRange(ranges.last ?? primary)
+        let nextMatch =
+            allMatches.first(where: { $0.location >= lastEnd && !ranges.contains($0) }) ??
+            allMatches.first(where: { !ranges.contains($0) })
+
+        guard let nextMatch else { return }
         ranges.append(nextMatch)
         setMultiCursors(ranges)
         scrollRangeToVisible(nextMatch)

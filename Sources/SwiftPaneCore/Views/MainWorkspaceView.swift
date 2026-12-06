@@ -247,32 +247,28 @@ public struct MainWorkspaceView: View {
                                 store.showCommandPalette.toggle()
                             }
                         } label: {
-                            Label("Command Palette…", systemImage: "command")
+                            Label("Command Palette…  ⌘K", systemImage: "command")
                         }
-                        .keyboardShortcut("k", modifiers: .command)
 
                         Button {
                             store.showLearnGuide = true
                         } label: {
-                            Label("Learn Swift Guide…", systemImage: "book")
+                            Label("Learn Swift Guide…  ⇧⌘L", systemImage: "book")
                         }
-                        .keyboardShortcut("l", modifiers: [.command, .shift])
 
                         Divider()
 
                         Button {
                             store.exportCurrentSwiftFile()
                         } label: {
-                            Label("Export .swift File…", systemImage: "square.and.arrow.up")
+                            Label("Export .swift File…  ⇧⌘E", systemImage: "square.and.arrow.up")
                         }
-                        .keyboardShortcut("e", modifiers: [.command, .shift])
 
                         Button {
                             Task { await store.formatCurrentCode() }
                         } label: {
-                            Label("Format Code", systemImage: "text.alignleft")
+                            Label("Format Code  ⌘I", systemImage: "text.alignleft")
                         }
-                        .keyboardShortcut("i", modifiers: .command)
                         .disabled(store.isFormatting)
 
                         Divider()
@@ -283,11 +279,10 @@ public struct MainWorkspaceView: View {
                             }
                         } label: {
                             Label(
-                                store.showInlineResults ? "Hide Inline Results" : "Show Inline Results",
+                                store.showInlineResults ? "Hide Inline Results  ⌥⌘I" : "Show Inline Results  ⌥⌘I",
                                 systemImage: "sidebar.right"
                             )
                         }
-                        .keyboardShortcut("i", modifiers: [.command, .option])
                     } label: {
                         LiquidGlassOrbMenuLabel(systemImage: "ellipsis")
                     }

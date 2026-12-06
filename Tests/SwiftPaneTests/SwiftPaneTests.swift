@@ -939,6 +939,30 @@ struct FormatterAndEditorTests {
         #expect(tv.activeCursorRanges.count == 3)
         tv.insertText("- ", replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(tv.string == "- alpha\n- beta\n- gamma")
+
+        // 5. Wrap-around starting on occurrence #3 of 4 still reaches all 4 occurrences (including #2)
+        tv.clearMultiCursors()
+        tv.string = "foo 1\nfoo 2\nfoo 3\nfoo 4"
+        tv.setSelectedRange(NSRange(location: 13, length: 0)) // inside "foo" on line 3
+        tv.performEditorAction(.addNextOccurrence) // selects #3
+        tv.performEditorAction(.addNextOccurrence) // adds #4
+        tv.performEditorAction(.addNextOccurrence) // wraps to #1
+        tv.performEditorAction(.addNextOccurrence) // reaches #2
+        #expect(tv.activeCursorRanges.count == 4)
+        tv.insertText("bar", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(tv.string == "bar 1\nbar 2\nbar 3\nbar 4")
+
+        // 6. Adjacent cursors collapsing onto the same offset merge cleanly without double-inserting
+        tv.clearMultiCursors()
+        tv.string = "ab"
+        tv.setSelectedRange(NSRange(location: 1, length: 0))
+        tv.toggleMultiCursor(at: 2)
+        #expect(tv.activeCursorRanges.count == 2)
+        tv.deleteBackward(nil) // deletes 'a' and 'b' -> both cursors collapse to offset 0
+        #expect(tv.string == "")
+        #expect(tv.activeCursorRanges.count == 1)
+        tv.insertText("X", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(tv.string == "X")
     }
 
     @Test("Templates create notebooks and UpdateChecker compares semantic versions")
