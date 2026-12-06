@@ -246,6 +246,7 @@ final class EditorContainerNSView: NSView {
     }
 
     func setExternalText(_ newText: String) {
+        textView.dismissCompletions()
         textView.string = newText
         rehighlightAndRefreshGutter()
         if let tc = textView.textContainer, let lm = textView.layoutManager {
@@ -397,6 +398,11 @@ final class CodeNSTextView: NSTextView {
         }
 
         super.keyDown(with: event)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        dismissCompletions()
+        return super.resignFirstResponder()
     }
 
     override func complete(_ sender: Any?) {
@@ -637,6 +643,9 @@ final class CodeNSTextView: NSTextView {
             }
         }
         super.deleteBackward(sender)
+        if completionPopover?.isShown == true {
+            requestCompletions(explicit: false)
+        }
     }
 
     /// Toggles `// ` line comments across the current line or multi-line selection (⌘/).
