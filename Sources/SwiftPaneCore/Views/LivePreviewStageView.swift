@@ -8,16 +8,26 @@ struct LivePreviewStageView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Preview Stage Header Bar
-            HStack(spacing: 10) {
-                HStack(spacing: 7) {
+            // Preview & Runtime Inspector Header Bar
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
                     Circle()
                         .fill(statusColor)
-                        .frame(width: 8, height: 8)
-                    Text("LIVE PREVIEW")
-                        .font(.caption2.weight(.heavy))
-                        .tracking(1.2)
-                        .foregroundStyle(.secondary)
+                        .frame(width: 7, height: 7)
+                        .padding(.trailing, 3)
+
+                    ForEach(RightPaneTab.allCases) { tab in
+                        let active = store.rightPaneTab == tab
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                store.rightPaneTab = tab
+                            }
+                        } label: {
+                            Text(tab.rawValue)
+                                .font(.caption2.weight(active ? .bold : .semibold))
+                        }
+                        .buttonStyle(SurfacePillButtonStyle(isActive: active, horizontalPadding: 8, verticalPadding: 4))
+                    }
                 }
 
                 if let ms = store.lastDurationMs {
@@ -31,100 +41,102 @@ struct LivePreviewStageView: View {
 
                 Spacer()
 
-                Picker("Frame", selection: $store.previewFrame) {
-                    ForEach(PreviewFramePreset.allCases) { preset in
-                        Text(preset.rawValue).tag(preset)
+                if store.rightPaneTab == .livePreview {
+                    Picker("Frame", selection: $store.previewFrame) {
+                        ForEach(PreviewFramePreset.allCases) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
                     }
-                }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 112)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 106)
 
-                // Independent Preview Appearance (Match IDE / Light / Dark)
-                Button {
-                    let all = PreviewAppearanceMode.allCases
-                    if let idx = all.firstIndex(of: store.previewAppearance) {
-                        store.previewAppearance = all[(idx + 1) % all.count]
-                    }
-                } label: {
-                    Image(systemName: store.previewAppearance.icon)
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(SurfaceIconButtonStyle(isActive: store.previewAppearance != .matchIDE, size: 26))
-                .help("Preview Appearance: \(store.previewAppearance.rawValue) (click to cycle)")
-
-                // Interactive Zoom Controls (50% - 200%)
-                HStack(spacing: 2) {
+                    // Independent Preview Appearance (Match IDE / Light / Dark)
                     Button {
-                        withAnimation(.snappy(duration: 0.16)) {
-                            store.previewZoom = max(0.5, (store.previewZoom - 0.25).roundedToQuarter)
+                        let all = PreviewAppearanceMode.allCases
+                        if let idx = all.firstIndex(of: store.previewAppearance) {
+                            store.previewAppearance = all[(idx + 1) % all.count]
                         }
                     } label: {
-                        Image(systemName: "minus")
-                            .font(.system(size: 9, weight: .bold))
+                        Image(systemName: store.previewAppearance.icon)
+                            .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
-                    .help("Zoom Out Preview")
+                    .buttonStyle(SurfaceIconButtonStyle(isActive: store.previewAppearance != .matchIDE, size: 26))
+                    .help("Preview Appearance: \(store.previewAppearance.rawValue) (click to cycle)")
 
-                    Button {
-                        withAnimation(.snappy(duration: 0.16)) {
-                            store.previewZoom = 1.0
-                        }
-                    } label: {
-                        Text("\(Int((store.previewZoom * 100).rounded()))%")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    }
-                    .buttonStyle(SurfacePillButtonStyle(isActive: store.previewZoom != 1.0, horizontalPadding: 6, verticalPadding: 3))
-                    .help("Reset Preview Zoom to 100%")
-
-                    Button {
-                        withAnimation(.snappy(duration: 0.16)) {
-                            store.previewZoom = min(2.0, (store.previewZoom + 0.25).roundedToQuarter)
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
-                    .help("Zoom In Preview")
-                }
-
-                // Export / Copy @2x PNG Snapshot
-                Menu {
-                    Button {
-                        if store.copyLivePreviewImage() {
-                            copiedSnapshot = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.4))
-                                copiedSnapshot = false
+                    // Interactive Zoom Controls (50% - 200%)
+                    HStack(spacing: 2) {
+                        Button {
+                            withAnimation(.snappy(duration: 0.16)) {
+                                store.previewZoom = max(0.5, (store.previewZoom - 0.25).roundedToQuarter)
                             }
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                        .help("Zoom Out Preview")
+
+                        Button {
+                            withAnimation(.snappy(duration: 0.16)) {
+                                store.previewZoom = 1.0
+                            }
+                        } label: {
+                            Text("\(Int((store.previewZoom * 100).rounded()))%")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        }
+                        .buttonStyle(SurfacePillButtonStyle(isActive: store.previewZoom != 1.0, horizontalPadding: 6, verticalPadding: 3))
+                        .help("Reset Preview Zoom to 100%")
+
+                        Button {
+                            withAnimation(.snappy(duration: 0.16)) {
+                                store.previewZoom = min(2.0, (store.previewZoom + 0.25).roundedToQuarter)
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                        .help("Zoom In Preview")
+                    }
+
+                    // Export / Copy @2x PNG Snapshot
+                    Menu {
+                        Button {
+                            if store.copyLivePreviewImage() {
+                                copiedSnapshot = true
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.4))
+                                    copiedSnapshot = false
+                                }
+                            }
+                        } label: {
+                            Label("Copy Preview Image (@2x)", systemImage: "doc.on.clipboard")
+                        }
+                        Button {
+                            store.exportLivePreviewPNG()
+                        } label: {
+                            Label("Export Preview as PNG (@2x)…", systemImage: "square.and.arrow.down")
                         }
                     } label: {
-                        Label("Copy Preview Image (@2x)", systemImage: "doc.on.clipboard")
+                        SurfaceIconMenuLabel(systemImage: copiedSnapshot ? "checkmark" : "camera", size: 26)
                     }
-                    Button {
-                        store.exportLivePreviewPNG()
-                    } label: {
-                        Label("Export Preview as PNG (@2x)…", systemImage: "square.and.arrow.down")
-                    }
-                } label: {
-                    SurfaceIconMenuLabel(systemImage: copiedSnapshot ? "checkmark" : "camera", size: 26)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .disabled(store.livePreviewNSView == nil)
-                .help("Copy or Export Preview Snapshot (@2x PNG)")
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .disabled(store.livePreviewNSView == nil)
+                    .help("Copy or Export Preview Snapshot (@2x PNG)")
 
-                Button {
-                    withAnimation(.snappy) { showGrid.toggle() }
-                } label: {
-                    Image(systemName: showGrid ? "grid" : "square")
-                        .font(.caption.weight(.semibold))
+                    Button {
+                        withAnimation(.snappy) { showGrid.toggle() }
+                    } label: {
+                        Image(systemName: showGrid ? "grid" : "square")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(SurfaceIconButtonStyle(isActive: showGrid, size: 26))
+                    .help("Toggle alignment grid")
                 }
-                .buttonStyle(SurfaceIconButtonStyle(isActive: showGrid, size: 26))
-                .help("Toggle alignment grid")
 
                 Button {
                     store.runCurrentNotebook()
@@ -133,7 +145,7 @@ struct LivePreviewStageView: View {
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(SurfaceIconButtonStyle(size: 26))
-                .help("Rebuild Live Preview (⌘R)")
+                .help("Rebuild & Run (⌘R)")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -141,29 +153,43 @@ struct LivePreviewStageView: View {
 
             Divider().opacity(0.22)
 
-            // Interactive Canvas Area (Clean Solid / Subtle 1px Grid — Zero Gradients)
-            ZStack {
-                previewCanvasBackdrop
+            // Interactive Canvas Area or Memory & Concurrency Runtime Inspector
+            if store.rightPaneTab == .runtimeInspector {
+                RuntimeInspectorView(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ZStack {
+                    previewCanvasBackdrop
 
-                if let notebook = store.currentNotebook, !notebook.resolvesToSwiftUIPreview {
-                    VStack(spacing: 12) {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.secondary)
-                        Text("Script Mode Active")
-                            .font(.headline.weight(.semibold))
-                        Text("This playground runs as a top-level Swift 6.4 script.\nOutput streams directly into the Console below.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button("Run Script (⌘R)") {
-                            store.runCurrentNotebook()
+                    if let notebook = store.currentNotebook, !notebook.resolvesToSwiftUIPreview {
+                        VStack(spacing: 12) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 30))
+                                .foregroundStyle(.secondary)
+                            Text("Script Mode Active")
+                                .font(.headline.weight(.semibold))
+                            Text("This playground runs as a top-level Swift 6.4 script.\nSwitch to Memory & Threads to inspect Stack/Heap & Concurrency.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            HStack(spacing: 8) {
+                                Button("Run Script (⌘R)") {
+                                    store.runCurrentNotebook()
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 14, verticalPadding: 7))
+
+                                Button("Memory & Threads") {
+                                    withAnimation(.snappy) {
+                                        store.rightPaneTab = .runtimeInspector
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(SurfacePillButtonStyle(isActive: false, horizontalPadding: 12, verticalPadding: 7))
+                            }
                         }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(SurfacePillButtonStyle(isActive: true, horizontalPadding: 14, verticalPadding: 7))
-                    }
-                    .padding(28)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        .padding(28)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
                 } else if let nsView = store.livePreviewNSView {
                     Group {
                         if let fixed = store.previewFrame.targetSize {
@@ -216,6 +242,7 @@ struct LivePreviewStageView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+            }
         }
         .background {
             Color.clear

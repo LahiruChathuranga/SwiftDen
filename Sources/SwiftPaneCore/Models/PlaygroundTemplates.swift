@@ -29,6 +29,138 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
 
     public static let all: [PlaygroundTemplate] = [
         PlaygroundTemplate(
+            id: "memory-arc-lab",
+            title: "Memory: Struct vs. Class & ARC",
+            subtitle: "See Stack value copies vs. shared Heap pointers & retain counts",
+            tag: "Memory",
+            icon: "memorychip",
+            mode: .script,
+            code: """
+            import Foundation
+
+            struct PointValue {
+                var x: Int
+                var y: Int
+            }
+
+            final class CounterBox {
+                var label: String
+                var count: Int
+                init(label: String, count: Int) {
+                    self.label = label
+                    self.count = count
+                }
+            }
+
+            // 1. Value Types live on the Stack — copying creates an independent value
+            var p1 = PointValue(x: 10, y: 20)
+            var p2 = p1
+            p2.x = 99
+            inspect("p2", p2)
+
+            // 2. Reference Types live on the Heap — both variables point to the SAME address!
+            let boxA = CounterBox(label: "Shared", count: 1)
+            let boxB = boxA
+            boxB.count = 42
+            inspect("boxA", boxA)
+
+            print("Struct p1.x = \\(p1.x), p2.x = \\(p2.x)")
+            print("Class boxA.count = \\(boxA.count), boxB.count = \\(boxB.count)")
+            """
+        ),
+        PlaygroundTemplate(
+            id: "memory-cow-lab",
+            title: "Memory: Copy-on-Write (Array)",
+            subtitle: "Watch two Arrays share one heap buffer until mutation splits them",
+            tag: "Memory",
+            icon: "doc.on.doc",
+            mode: .script,
+            code: """
+            import Foundation
+
+            // Both arrays initially share the EXACT same underlying heap buffer!
+            let original = [10, 20, 30, 40]
+            var sharedCopy = original
+
+            // Mutating a third copy triggers Copy-on-Write -> allocates a NEW heap buffer
+            var mutatedCopy = original
+            mutatedCopy.append(50)
+            inspect("mutatedCopy", mutatedCopy)
+
+            print("original:", original)
+            print("sharedCopy:", sharedCopy)
+            print("mutatedCopy:", mutatedCopy)
+            """
+        ),
+        PlaygroundTemplate(
+            id: "concurrency-swimlanes",
+            title: "Concurrency: Thread Swimlanes",
+            subtitle: "Visualize parallel TaskGroup execution across worker threads",
+            tag: "Concurrency",
+            icon: "waveform.path.ecg",
+            mode: .script,
+            code: """
+            import Foundation
+
+            trace("Start on Main")
+
+            let results = await withTaskGroup(of: String.self) { group in
+                for id in 1...4 {
+                    group.addTask {
+                        await span("Worker Task \\(id)") {
+                            try? await Task.sleep(for: .milliseconds(45 * id))
+                            let total = (1...(id * 500)).reduce(0, +)
+                            return "Task \\(id) = \\(total)"
+                        }
+                    }
+                }
+
+                var lines: [String] = []
+                for await item in group {
+                    lines.append(item)
+                }
+                return lines.sorted()
+            }
+
+            trace("All Tasks Joined")
+            for line in results {
+                print(line)
+            }
+            """
+        ),
+        PlaygroundTemplate(
+            id: "concurrency-actor-hops",
+            title: "Concurrency: Actor & MainActor Hops",
+            subtitle: "Trace execution hopping between MainActor and background workers",
+            tag: "Concurrency",
+            icon: "arrow.triangle.branch",
+            mode: .script,
+            code: """
+            import Foundation
+
+            actor Ledger {
+                private var balance = 100
+                func deposit(_ amount: Int) -> Int {
+                    balance += amount
+                    return balance
+                }
+            }
+
+            let ledger = Ledger()
+            trace("Before async work")
+
+            let updated = await span("Actor Deposit") {
+                try? await Task.sleep(for: .milliseconds(40))
+                return await ledger.deposit(250)
+            }
+
+            await MainActor.run {
+                trace("Back on MainActor")
+                print("Final balance: \\(updated)")
+            }
+            """
+        ),
+        PlaygroundTemplate(
             id: "liquid-glass-card",
             title: "Liquid Glass Card",
             subtitle: "Interactive frosted card with animated state",

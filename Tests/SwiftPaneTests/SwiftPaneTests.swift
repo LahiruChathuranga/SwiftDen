@@ -372,6 +372,80 @@ struct SwiftExecutionEngineTests {
         #expect(outcome.1[7]?.latestValue == "41")
     }
 
+    @Test("Runtime inspector captures real Stack vs Heap addresses, ARC retain counts, CoW buffers, and Thread swimlanes")
+    func runtimeInspectorCapturesMemoryAndThreads() async {
+        let engine = SwiftExecutionEngine()
+        let code = """
+        import Foundation
+
+        struct Point { var x: Int }
+        final class Box { var v: Int; init(_ v: Int) { self.v = v } }
+
+        let pt = Point(x: 7)
+        let boxA = Box(1)
+        let boxB = boxA
+
+        let arr1 = [1, 2, 3]
+        var arr2 = arr1
+        var arr3 = arr1
+        arr3.append(4)
+        inspect("arr3", arr3)
+
+        await span("Async Work") {
+            try? await Task.sleep(for: .milliseconds(35))
+        }
+        print("INSPECT_DONE")
+        """
+
+        var console = ""
+        var capturedInspection: RuntimeInspectionSnapshot = .empty
+        let exitCode: Int32 = await withCheckedContinuation { cont in
+            engine.runSwiftScript(
+                code: code,
+                captureInlineResults: true,
+                onOutput: { chunk in console += chunk },
+                onInspection: { snapshot in capturedInspection = snapshot },
+                onComplete: { status, _, _, _ in
+                    cont.resume(returning: status)
+                }
+            )
+        }
+
+        #expect(exitCode == 0)
+        #expect(console.contains("INSPECT_DONE"))
+        #expect(!console.contains(InlineResultsInstrumenter.memoryMarkerPrefix))
+        #expect(!console.contains(InlineResultsInstrumenter.eventMarkerPrefix))
+
+        let vars = capturedInspection.latestVariables
+        let ptVar = vars.first { $0.name == "pt" }
+        let boxAVar = vars.first { $0.name == "boxA" }
+        let boxBVar = vars.first { $0.name == "boxB" }
+        let arr1Var = vars.first { $0.name == "arr1" }
+        let arr2Var = vars.first { $0.name == "arr2" }
+        let arr3Var = vars.first { $0.name == "arr3" }
+
+        // Stack value type
+        #expect(ptVar?.storage == .stackValue)
+        #expect(ptVar?.heapAddress == nil)
+
+        // Reference type: boxA & boxB share the exact same heap address, RC rises to 2
+        #expect(boxAVar?.storage == .heapReference)
+        #expect(boxBVar?.storage == .heapReference)
+        #expect(boxAVar?.heapAddress != nil)
+        #expect(boxAVar?.heapAddress == boxBVar?.heapAddress)
+        #expect((boxBVar?.retainCount ?? 0) >= 2)
+
+        // Copy-on-Write: arr1 & arr2 share a buffer, arr3 splits after append()
+        #expect(arr1Var?.storage == .cowBuffer)
+        #expect(arr1Var?.heapAddress != nil)
+        #expect(arr1Var?.heapAddress == arr2Var?.heapAddress)
+        #expect(arr3Var?.heapAddress != nil)
+        #expect(arr3Var?.heapAddress != arr1Var?.heapAddress)
+
+        // Concurrency span recorded
+        #expect(capturedInspection.events.contains { $0.kind == .spanEnd && $0.label == "Async Work" })
+    }
+
     @Test("Live typecheck detects errors before running and clears when fixed")
     func liveTypecheckDetectsErrorsBeforeRunning() async {
         let engine = SwiftExecutionEngine()
@@ -471,7 +545,7 @@ struct InlineResultsInstrumenterTests {
         let lines = instrumented.components(separatedBy: "\n")
 
         #expect(lines[0] == "// let commented = 1")
-        #expect(lines[1].contains("__gpEmit(2, value)"))
+        #expect(lines[1].contains("__gpEmit(2, \"value\", value)"))
         #expect(!lines[2].contains("__gpEmit"))
         #expect(!lines[6].contains("__gpEmit"))
     }

@@ -133,6 +133,18 @@ struct CommandPaletteView: View {
                 action: { store.colorSchemeOverride = nil }
             ),
             PaletteItem(
+                id: "act-inspector",
+                title: store.rightPaneTab == .runtimeInspector ? "Switch to Live SwiftUI Preview" : "Open Memory & Threads Inspector",
+                subtitle: "Inspect Stack vs. Heap, ARC retain counts, and Thread swimlanes",
+                icon: "memorychip",
+                shortcut: nil,
+                category: "Actions",
+                action: {
+                    store.showPreviewPane = true
+                    store.rightPaneTab = (store.rightPaneTab == .runtimeInspector) ? .livePreview : .runtimeInspector
+                }
+            ),
+            PaletteItem(
                 id: "act-updates",
                 title: "Check for Updates…",
                 subtitle: "Check GitHub Releases for a newer version of SwiftPane",

@@ -19,6 +19,13 @@ public enum PreviewAppearanceMode: String, CaseIterable, Identifiable, Sendable 
     }
 }
 
+public enum RightPaneTab: String, CaseIterable, Identifiable, Sendable {
+    case livePreview = "Preview"
+    case runtimeInspector = "Memory & Threads"
+
+    public var id: String { rawValue }
+}
+
 @MainActor
 @Observable
 public final class WorkspaceStore {
@@ -44,7 +51,8 @@ public final class WorkspaceStore {
     public var searchQuery: String = ""
     public var selectedTagFilter: String = "All"
 
-    // Live Preview Stage Settings
+    // Live Preview & Runtime Inspector Settings
+    public var rightPaneTab: RightPaneTab = .livePreview
     public var previewFrame: PreviewFramePreset = .freeform
     public var previewAppearance: PreviewAppearanceMode = .matchIDE
     public var previewZoom: CGFloat = 1.0
@@ -56,6 +64,7 @@ public final class WorkspaceStore {
     public var consoleOutput: String = "Ready — Press ⌘R or click Run to execute with Swift 6.4.\n"
     public var diagnostics: [SwiftDiagnostic] = []
     public var inlineResults: [Int: InlineLineResult] = [:]
+    public var runtimeInspection: RuntimeInspectionSnapshot = .empty
     public var lastDurationMs: Int? = nil
     public var lastExitStatus: Int32? = nil
     public var livePreviewNSView: NSView? = nil
@@ -380,6 +389,7 @@ public final class WorkspaceStore {
 
         if notebook.resolvesToSwiftUIPreview {
             showPreviewPane = true
+            rightPaneTab = .livePreview
             engine.compileSwiftUIPreview(
                 code: notebook.code,
                 onLog: { [weak self] text in
@@ -406,6 +416,13 @@ public final class WorkspaceStore {
                 captureInlineResults: showInlineResults,
                 onOutput: { [weak self] chunk in
                     self?.appendConsoleOutput(chunk)
+                },
+                onInspection: { [weak self] snapshot in
+                    guard let self else { return }
+                    self.runtimeInspection = snapshot
+                    if !snapshot.isEmpty {
+                        self.rightPaneTab = .runtimeInspector
+                    }
                 },
                 onComplete: { [weak self] status, ms, diags, results in
                     guard let self else { return }

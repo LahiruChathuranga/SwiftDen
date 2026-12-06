@@ -19,6 +19,42 @@ private final class LockedStringBuffer: @unchecked Sendable {
     }
 }
 
+private final class LockedTelemetryBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [ProcessTelemetrySample] = []
+
+    func append(_ sample: ProcessTelemetrySample) {
+        lock.lock()
+        samples.append(sample)
+        lock.unlock()
+    }
+
+    func snapshot() -> [ProcessTelemetrySample] {
+        lock.lock()
+        defer { lock.unlock() }
+        return samples
+    }
+}
+
+private func sampleProcessTelemetry(pid: pid_t, elapsedMs: Double) -> ProcessTelemetrySample? {
+    var info = proc_taskinfo()
+    let size = Int32(MemoryLayout<proc_taskinfo>.size)
+    let ret = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size)
+    guard ret == size else { return nil }
+    let rssMB = Double(info.pti_resident_size) / (1024.0 * 1024.0)
+    return ProcessTelemetrySample(
+        timestampMs: elapsedMs,
+        rssMB: rssMB,
+        threadCount: Int(info.pti_threadnum)
+    )
+}
+
+private func isInternalMarkerLine(_ line: String) -> Bool {
+    line.hasPrefix(InlineResultsInstrumenter.markerPrefix)
+        || line.hasPrefix(InlineResultsInstrumenter.memoryMarkerPrefix)
+        || line.hasPrefix(InlineResultsInstrumenter.eventMarkerPrefix)
+}
+
 @MainActor
 public final class SwiftExecutionEngine {
     private var activeProcess: Process?
@@ -226,6 +262,7 @@ public final class SwiftExecutionEngine {
         code: String,
         captureInlineResults: Bool = true,
         onOutput: @escaping @MainActor (String) -> Void,
+        onInspection: (@MainActor (RuntimeInspectionSnapshot) -> Void)? = nil,
         onComplete: @escaping @MainActor (_ exitCode: Int32, _ durationMs: Int, _ diagnostics: [SwiftDiagnostic], _ inlineResults: [Int: InlineLineResult]) -> Void
     ) {
         stopCurrentRun()
@@ -290,16 +327,17 @@ public final class SwiftExecutionEngine {
 
         let stdoutAccumulator = LockedStringBuffer()
         let stderrAccumulator = LockedStringBuffer()
+        let telemetryBuffer = LockedTelemetryBuffer()
         let startTime = CFAbsoluteTimeGetCurrent()
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
             stdoutAccumulator.append(chunk)
-            // Filter inline result marker lines out of live console stream
+            // Filter internal inline/memory/trace marker lines out of live console stream
             let filtered = chunk
                 .components(separatedBy: "\n")
-                .filter { !$0.hasPrefix(InlineResultsInstrumenter.markerPrefix) }
+                .filter { !isInternalMarkerLine($0) }
                 .joined(separator: "\n")
             guard !filtered.isEmpty else { return }
             Task { @MainActor in
@@ -332,7 +370,11 @@ public final class SwiftExecutionEngine {
             let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
             let fullStdout = stdoutAccumulator.snapshot()
             let fullStderr = stderrAccumulator.snapshot()
-            let (_, parsedInline) = InlineResultsInstrumenter.extractResults(from: fullStdout)
+            let (_, parsedInline, parsedInspection) = InlineResultsInstrumenter.extractInspection(
+                from: fullStdout,
+                telemetry: telemetryBuffer.snapshot(),
+                totalDurationMs: Double(elapsedMs)
+            )
             let diags = Self.parseDiagnostics(from: fullStderr, sourceFilename: sourceFilename, maxLine: maxUserLine)
             let status = proc.terminationStatus
 
@@ -342,7 +384,7 @@ public final class SwiftExecutionEngine {
 
             let filteredExtraOut = extraOut
                 .components(separatedBy: "\n")
-                .filter { !$0.hasPrefix(InlineResultsInstrumenter.markerPrefix) }
+                .filter { !isInternalMarkerLine($0) }
                 .joined(separator: "\n")
 
             Task { @MainActor in
@@ -352,6 +394,7 @@ public final class SwiftExecutionEngine {
                 }
                 if !filteredExtraOut.isEmpty { onOutput(filteredExtraOut) }
                 if !extraErr.isEmpty { onOutput(extraErr) }
+                onInspection?(parsedInspection)
                 onComplete(status, elapsedMs, diags, parsedInline)
             }
         }
@@ -359,6 +402,16 @@ public final class SwiftExecutionEngine {
         do {
             activeProcess = process
             try process.run()
+            let childPID = process.processIdentifier
+            Task.detached(priority: .utility) {
+                while process.isRunning {
+                    let ms = max(0.0, (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
+                    if let sample = sampleProcessTelemetry(pid: childPID, elapsedMs: ms) {
+                        telemetryBuffer.append(sample)
+                    }
+                    try? await Task.sleep(for: .milliseconds(80))
+                }
+            }
         } catch {
             activeProcess = nil
             onOutput("Failed to launch Swift toolchain: \(error.localizedDescription)\n")

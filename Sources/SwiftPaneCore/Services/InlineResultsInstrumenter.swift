@@ -21,20 +21,31 @@ public struct InlineLineResult: Equatable, Sendable {
 
 public enum InlineResultsInstrumenter {
     public static let markerPrefix = "__GP_RES__|"
+    public static let memoryMarkerPrefix = "__SP_MEM__|"
+    public static let eventMarkerPrefix = "__SP_EVT__|"
+
+    private enum BraceContext {
+        case typeBody
+        case codeBody
+    }
 
     /// Instruments single-line `let`/`var` bindings in a Swift script without shifting any line numbers.
-    /// Appends the `__gpEmit` helper at the bottom of the file so lines `1...N` map 1:1 to user code.
+    /// Appends runtime inspection & trace helpers at the bottom of the file so lines `1...N` map 1:1 to user code.
     public static func instrument(source: String) -> String {
         let lines = source.components(separatedBy: "\n")
         var instrumented: [String] = []
-        instrumented.reserveCapacity(lines.count + 12)
+        instrumented.reserveCapacity(lines.count + 40)
 
         var inMultilineString = false
         var inBlockComment = false
+        var braceStack: [BraceContext] = []
 
         // Matches: `let foo = expr` or `var foo: Type = expr` (simple identifier, single-line RHS)
         let bindingRegex = try! NSRegularExpression(
             pattern: #"^(\s*)(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?::\s*[^=]+)?=\s*(.+)$"#
+        )
+        let typeDeclRegex = try! NSRegularExpression(
+            pattern: #"^\s*(?:(?:public|private|fileprivate|internal|final|open|indirect|nonisolated)\s+)*(?:struct|class|actor|enum|protocol|extension)\b"#
         )
 
         for (index, rawLine) in lines.enumerated() {
@@ -65,11 +76,14 @@ public enum InlineResultsInstrumenter {
                 continue
             }
 
-            // Strip trailing line comment before checking syntax suitability
             let codePart = stripTrailingComment(from: rawLine)
             let codeTrimmed = codePart.trimmingCharacters(in: .whitespaces)
 
-            guard !codeTrimmed.isEmpty,
+            let insideTypeDeclaration = (braceStack.last == .typeBody)
+            updateBraceStack(&braceStack, line: codePart, typeDeclRegex: typeDeclRegex)
+
+            guard !insideTypeDeclaration,
+                  !codeTrimmed.isEmpty,
                   !codeTrimmed.hasPrefix("//"),
                   !codeTrimmed.hasPrefix("if "),
                   !codeTrimmed.hasPrefix("guard "),
@@ -93,7 +107,7 @@ public enum InlineResultsInstrumenter {
                let nameRange = Range(match.range(at: 2), in: codePart) {
                 let varName = String(codePart[nameRange])
                 if varName != "_" {
-                    instrumented.append("\(codePart); __gpEmit(\(lineNumber), \(varName))")
+                    instrumented.append("\(codePart); __gpEmit(\(lineNumber), \"\(varName)\", \(varName))")
                     continue
                 }
             }
@@ -103,23 +117,143 @@ public enum InlineResultsInstrumenter {
 
         let helper = """
 
-        // MARK: - SwiftPane Inline Results Helper
-        func __gpEmit(_ __line: Int, _ __val: Any) {
-            let __raw = String(describing: __val).split(separator: "\\n", omittingEmptySubsequences: false).joined(separator: " ")
-            let __short = __raw.count > 44 ? String(__raw.prefix(41)) + "…" : __raw
+        // MARK: - SwiftPane Inline Results, Memory & Concurrency Inspector Helper
+        import Foundation
+        import CoreFoundation
+        import Darwin
+
+        private let __spStartTime: Double = CFAbsoluteTimeGetCurrent()
+
+        private protocol __SPCowBufferAddressable {
+            var __spCowBufferHex: String? { get }
+        }
+
+        extension Array: __SPCowBufferAddressable {
+            fileprivate var __spCowBufferHex: String? {
+                self.withUnsafeBufferPointer { buf in
+                    guard let base = buf.baseAddress else { return nil }
+                    return String(describing: base)
+                }
+            }
+        }
+
+        private func __spElapsedMs() -> String {
+            let ms = max(0.0, (CFAbsoluteTimeGetCurrent() - __spStartTime) * 1000.0)
+            return String(format: "%.2f", ms)
+        }
+
+        private func __spThreadMeta() -> (id: String, isMain: String) {
+            let tid = pthread_mach_thread_np(pthread_self())
+            return (String(tid), Thread.isMainThread ? "1" : "0")
+        }
+
+        private func __spSanitize(_ text: String, maxLen: Int = 44) -> String {
+            let single = text
+                .replacingOccurrences(of: "|", with: "¦")
+                .split(separator: "\\n", omittingEmptySubsequences: false)
+                .joined(separator: " ")
+            return single.count > maxLen ? String(single.prefix(maxLen - 1)) + "…" : single
+        }
+
+        func __gpEmit<T>(_ __line: Int, _ __name: String, _ __val: T) {
+            let __short = __spSanitize(String(describing: __val))
             Swift.print("\(markerPrefix)\\(__line)|\\(__short)")
+
+            let __size = MemoryLayout<T>.size
+            let __stride = MemoryLayout<T>.stride
+            let __type = __spSanitize(String(describing: T.self), maxLen: 36)
+            let __mirror = Mirror(reflecting: __val)
+            let __thread = __spThreadMeta()
+            let __ms = __spElapsedMs()
+
+            var __storage = "stack"
+            var __addr = ""
+            var __rc = ""
+
+            if __mirror.displayStyle == .class {
+                let __obj = __val as AnyObject
+                __storage = "heap"
+                __addr = String(describing: Unmanaged.passUnretained(__obj).toOpaque())
+                let __rawRC = Int(CFGetRetainCount(__obj))
+                // Subtract temporary references held by this helper's parameter + __obj
+                __rc = String(max(1, __rawRC - 2))
+            } else if let __cow = __val as? __SPCowBufferAddressable, let __hex = __cow.__spCowBufferHex {
+                __storage = "cow"
+                __addr = __hex
+            }
+
+            Swift.print("\(memoryMarkerPrefix)\\(__line)|\\(__name)|\\(__type)|\\(__storage)|\\(__size)|\\(__stride)|\\(__addr)|\\(__rc)|\\(__thread.id)|\\(__thread.isMain)|\\(__ms)|\\(__short)")
+            Swift.print("\(eventMarkerPrefix)\\(__line)|step|\\(__name)|\\(__thread.id)|\\(__thread.isMain)|\\(__ms)|")
+        }
+
+        func __gpEmit(_ __line: Int, _ __val: Any) {
+            let __short = __spSanitize(String(describing: __val))
+            Swift.print("\(markerPrefix)\\(__line)|\\(__short)")
+        }
+
+        /// Manually inspect any variable's current Stack/Heap address and ARC retain count at a point in time.
+        func inspect<T>(_ name: String, _ value: T, line: Int = #line) {
+            __gpEmit(line, name, value)
+        }
+
+        /// Record a named concurrency event on the current thread's swimlane.
+        func trace(_ label: String, line: Int = #line) {
+            let t = __spThreadMeta()
+            Swift.print("\(eventMarkerPrefix)\\(line)|step|\\(__spSanitize(label, maxLen: 40))|\\(t.id)|\\(t.isMain)|\\(__spElapsedMs())|")
+        }
+
+        /// Measure an async work block on the Concurrency & Thread Swimlane timeline.
+        @discardableResult
+        func span<T>(_ label: String, line: Int = #line, _ body: () async throws -> T) async rethrows -> T {
+            let cleanLabel = __spSanitize(label, maxLen: 40)
+            let startT = __spThreadMeta()
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let startMs = String(format: "%.2f", max(0.0, (t0 - __spStartTime) * 1000.0))
+            Swift.print("\(eventMarkerPrefix)\\(line)|spanStart|\\(cleanLabel)|\\(startT.id)|\\(startT.isMain)|\\(startMs)|")
+            let result = try await body()
+            let endT = __spThreadMeta()
+            let t1 = CFAbsoluteTimeGetCurrent()
+            let endMs = String(format: "%.2f", max(0.0, (t1 - __spStartTime) * 1000.0))
+            let durMs = String(format: "%.2f", max(0.01, (t1 - t0) * 1000.0))
+            Swift.print("\(eventMarkerPrefix)\\(line)|spanEnd|\\(cleanLabel)|\\(endT.id)|\\(endT.isMain)|\\(endMs)|\\(durMs)")
+            return result
         }
         """
 
         return instrumented.joined(separator: "\n") + "\n" + helper
     }
 
-    /// Separates `__GP_RES__|<line>|<value>` markers from normal console output.
+    /// Separates `__GP_RES__|`, `__SP_MEM__|`, and `__SP_EVT__|` markers from normal console output.
     public static func extractResults(
         from rawOutput: String
     ) -> (cleanOutput: String, results: [Int: InlineLineResult]) {
+        let extracted = extractInspection(from: rawOutput)
+        return (extracted.cleanOutput, extracted.results)
+    }
+
+    /// Extracts clean console stdout, inline results, and full Runtime Inspection snapshot (Memory Map + Thread Swimlanes).
+    public static func extractInspection(
+        from rawOutput: String,
+        telemetry: [ProcessTelemetrySample] = [],
+        totalDurationMs: Double = 0
+    ) -> (cleanOutput: String, results: [Int: InlineLineResult], inspection: RuntimeInspectionSnapshot) {
         var cleanLines: [String] = []
         var results: [Int: InlineLineResult] = [:]
+        var variables: [MemoryVariableSnapshot] = []
+        var events: [ThreadTraceEvent] = []
+        var workerNumberByThreadID: [String: Int] = [:]
+        var nextWorkerNumber = 1
+
+        func resolveThreadName(threadID: String, isMain: Bool) -> String {
+            if isMain { return "Main Thread" }
+            if let existing = workerNumberByThreadID[threadID] {
+                return "Worker #\(existing)"
+            }
+            let assigned = nextWorkerNumber
+            nextWorkerNumber += 1
+            workerNumberByThreadID[threadID] = assigned
+            return "Worker #\(assigned)"
+        }
 
         let lines = rawOutput.components(separatedBy: "\n")
         for line in lines {
@@ -144,10 +278,103 @@ public enum InlineResultsInstrumenter {
                     continue
                 }
             }
+
+            if line.hasPrefix(memoryMarkerPrefix) {
+                let parts = line.dropFirst(memoryMarkerPrefix.count).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                if parts.count >= 12, let lineNum = Int(parts[0]) {
+                    let name = parts[1]
+                    let typeName = parts[2]
+                    let storage = MemoryStorageKind(rawValue: parts[3]) ?? .stackValue
+                    let sizeBytes = Int(parts[4]) ?? 0
+                    let strideBytes = Int(parts[5]) ?? 0
+                    let addr = parts[6].isEmpty ? nil : parts[6]
+                    let rc = Int(parts[7])
+                    let threadID = parts[8]
+                    let isMain = parts[9] == "1"
+                    let ms = Double(parts[10]) ?? 0
+                    let summary = parts[11]
+                    let threadName = resolveThreadName(threadID: threadID, isMain: isMain)
+
+                    variables.append(
+                        MemoryVariableSnapshot(
+                            line: lineNum,
+                            name: name,
+                            typeName: typeName,
+                            storage: storage,
+                            sizeBytes: sizeBytes,
+                            strideBytes: strideBytes,
+                            heapAddress: addr,
+                            retainCount: rc,
+                            valueSummary: summary,
+                            threadName: threadName,
+                            timestampMs: ms
+                        )
+                    )
+                    continue
+                }
+            }
+
+            if line.hasPrefix(eventMarkerPrefix) {
+                let parts = line.dropFirst(eventMarkerPrefix.count).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                if parts.count >= 7, let lineNum = Int(parts[0]) {
+                    let kind = ThreadTraceEventKind(rawValue: parts[1]) ?? .step
+                    let label = parts[2]
+                    let threadID = parts[3]
+                    let isMain = parts[4] == "1"
+                    let ms = Double(parts[5]) ?? 0
+                    let duration = Double(parts[6])
+                    let threadName = resolveThreadName(threadID: threadID, isMain: isMain)
+
+                    events.append(
+                        ThreadTraceEvent(
+                            line: lineNum,
+                            label: label,
+                            kind: kind,
+                            threadID: threadID,
+                            threadName: threadName,
+                            isMainThread: isMain,
+                            timestampMs: ms,
+                            durationMs: duration
+                        )
+                    )
+                    continue
+                }
+            }
+
             cleanLines.append(line)
         }
 
-        return (cleanLines.joined(separator: "\n"), results)
+        let maxEventMs = events.map(\.timestampMs).max() ?? 0
+        let effectiveTotalMs = max(totalDurationMs, maxEventMs, 1.0)
+        let inspection = RuntimeInspectionSnapshot(
+            variables: variables,
+            events: events,
+            telemetry: telemetry,
+            totalDurationMs: effectiveTotalMs
+        )
+        return (cleanLines.joined(separator: "\n"), results, inspection)
+    }
+
+    private static func updateBraceStack(
+        _ stack: inout [BraceContext],
+        line: String,
+        typeDeclRegex: NSRegularExpression
+    ) {
+        let nsRange = NSRange(line.startIndex..<line.endIndex, in: line)
+        let isTypeDecl = typeDeclRegex.firstMatch(in: line, range: nsRange) != nil
+        var inString = false
+        var escaped = false
+        for ch in line {
+            if escaped { escaped = false; continue }
+            if ch == "\\" && inString { escaped = true; continue }
+            if ch == "\"" { inString.toggle(); continue }
+            if inString { continue }
+            if ch == "{" {
+                stack.append(isTypeDecl ? .typeBody : .codeBody)
+            } else if ch == "}" {
+                if !stack.isEmpty { stack.removeLast() }
+            }
+        }
     }
 
     private static func stripTrailingComment(from line: String) -> String {
