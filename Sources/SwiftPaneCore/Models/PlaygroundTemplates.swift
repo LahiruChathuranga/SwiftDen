@@ -135,6 +135,50 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
             """
         ),
         PlaygroundTemplate(
+            id: "concurrency-gcd-queues",
+            title: "Concurrency: Serial vs. Concurrent Queues",
+            subtitle: "Compare sequential GCD serial queue bars vs. parallel concurrent workers",
+            tag: "Concurrency",
+            icon: "arrow.left.arrow.right",
+            mode: .script,
+            code: """
+            import Foundation
+
+            let serialQueue = DispatchQueue(label: "com.swiftpane.serial")
+            let concurrentQueue = DispatchQueue(label: "com.swiftpane.concurrent", attributes: .concurrent)
+            let group = DispatchGroup()
+
+            // 1. Serial Queue: Tasks run ONE AT A TIME (end-to-end on the timeline)
+            trace("Start Serial Queue")
+            for i in 1...3 {
+                group.enter()
+                serialQueue.async {
+                    span("Serial #\\(i)") {
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    print("Finished Serial #\\(i)")
+                    group.leave()
+                }
+            }
+            group.wait()
+
+            // 2. Concurrent Queue: Tasks overlap IN PARALLEL across multiple worker threads!
+            trace("Start Concurrent Queue")
+            for i in 1...3 {
+                group.enter()
+                concurrentQueue.async {
+                    span("Concurrent #\\(i)") {
+                        Thread.sleep(forTimeInterval: 0.06)
+                    }
+                    print("Finished Concurrent #\\(i)")
+                    group.leave()
+                }
+            }
+            group.wait()
+            trace("All Queues Done")
+            """
+        ),
+        PlaygroundTemplate(
             id: "concurrency-swimlanes",
             title: "Concurrency: Thread Swimlanes",
             subtitle: "Visualize parallel TaskGroup execution across worker threads",

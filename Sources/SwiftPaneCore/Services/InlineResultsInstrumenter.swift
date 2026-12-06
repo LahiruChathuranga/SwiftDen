@@ -359,6 +359,23 @@ public enum InlineResultsInstrumenter {
             Swift.print("\(eventMarkerPrefix)\\(line)|step|\\(__spSanitize(label, maxLen: 40))|\\(t.id)|\\(t.isMain)|\\(__spElapsedMs())|")
         }
 
+        /// Measure a synchronous work block (e.g. GCD DispatchQueue serial/concurrent tasks) on the Thread Swimlane timeline.
+        @discardableResult
+        func span<T>(_ label: String, line: Int = #line, _ body: () throws -> T) rethrows -> T {
+            let cleanLabel = __spSanitize(label, maxLen: 40)
+            let startT = __spThreadMeta()
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let startMs = String(format: "%.2f", max(0.0, (t0 - __SPRuntime.startTime) * 1000.0))
+            Swift.print("\(eventMarkerPrefix)\\(line)|spanStart|\\(cleanLabel)|\\(startT.id)|\\(startT.isMain)|\\(startMs)|")
+            let result = try body()
+            let endT = __spThreadMeta()
+            let t1 = CFAbsoluteTimeGetCurrent()
+            let endMs = String(format: "%.2f", max(0.0, (t1 - __SPRuntime.startTime) * 1000.0))
+            let durMs = String(format: "%.2f", max(0.01, (t1 - t0) * 1000.0))
+            Swift.print("\(eventMarkerPrefix)\\(line)|spanEnd|\\(cleanLabel)|\\(endT.id)|\\(endT.isMain)|\\(endMs)|\\(durMs)")
+            return result
+        }
+
         /// Measure an async work block on the Concurrency & Thread Swimlane timeline.
         @discardableResult
         func span<T>(_ label: String, line: Int = #line, _ body: () async throws -> T) async rethrows -> T {
