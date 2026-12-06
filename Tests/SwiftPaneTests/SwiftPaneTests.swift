@@ -512,6 +512,37 @@ struct SwiftExecutionEngineTests {
         #expect(fixedSnapshot.heapGroups.allSatisfy { $0.lifecycle == .deallocated })
     }
 
+    @Test("Root-scope weak reference does not false-positive as a retain cycle")
+    func rootScopeWeakReferenceDoesNotFalsePositive() async {
+        let engine = SwiftExecutionEngine()
+        let code = """
+        import Foundation
+
+        class Owner { var pet: Pet? }
+        class Pet { weak var owner: Owner? }
+
+        let owner = Owner()
+        let pet = Pet()
+        owner.pet = pet
+        pet.owner = owner
+        print("ROOT_WEAK_OK")
+        """
+
+        var snap: RuntimeInspectionSnapshot = .empty
+        let status: Int32 = await withCheckedContinuation { cont in
+            engine.runSwiftScript(
+                code: code,
+                captureInlineResults: true,
+                onOutput: { _ in },
+                onInspection: { snap = $0 },
+                onComplete: { st, _, _, _ in cont.resume(returning: st) }
+            )
+        }
+
+        #expect(status == 0)
+        #expect(snap.leaks.isEmpty)
+    }
+
     @Test("Live typecheck detects errors before running and clears when fixed")
     func liveTypecheckDetectsErrorsBeforeRunning() async {
         let engine = SwiftExecutionEngine()

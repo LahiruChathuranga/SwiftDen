@@ -285,52 +285,65 @@ struct RuntimeInspectorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.primary.opacity(0.04), in: .rect(cornerRadius: 12))
             } else {
-                HStack(alignment: .top, spacing: 12) {
-                    // Left Column: Stack Frame
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("STACK FRAME")
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(0.9)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-
-                        ForEach(snapshot.latestVariables) { variable in
-                            stackVariableCard(variable)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        stackFrameColumn
+                            .frame(minWidth: 210, maxWidth: .infinity, alignment: .topLeading)
+                        heapObjectsColumn
+                            .frame(minWidth: 210, maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-
-                    // Right Column: Heap Objects & CoW Buffers
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("HEAP OBJECTS & ARC")
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(0.9)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-
-                        if snapshot.heapGroups.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("All Value Types")
-                                    .font(.caption.weight(.semibold))
-                                Text("Every captured variable lives directly on the stack with zero ARC overhead.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.primary.opacity(0.04), in: .rect(cornerRadius: 12))
-                        } else {
-                            ForEach(snapshot.heapGroups) { group in
-                                heapGroupCard(group)
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        stackFrameColumn
+                        heapObjectsColumn
                     }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
         }
         .padding(12)
         .background(.primary.opacity(0.04), in: .rect(cornerRadius: 16))
+    }
+
+    private var stackFrameColumn: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("STACK FRAME")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.9)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+
+            ForEach(snapshot.latestVariables) { variable in
+                stackVariableCard(variable)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var heapObjectsColumn: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("HEAP OBJECTS & ARC")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.9)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+
+            if snapshot.heapGroups.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("All Value Types")
+                        .font(.caption.weight(.semibold))
+                    Text("Every captured variable lives directly on the stack with zero ARC overhead.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.primary.opacity(0.04), in: .rect(cornerRadius: 12))
+            } else {
+                ForEach(snapshot.heapGroups) { group in
+                    heapGroupCard(group)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func stackVariableCard(_ v: MemoryVariableSnapshot) -> some View {

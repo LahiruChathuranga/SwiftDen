@@ -191,6 +191,14 @@ public enum InlineResultsInstrumenter {
                 }
             }
 
+            // Snapshot exact retain counts BEFORE populating aliveByAddr so only 2 temporary refs (`obj` + CFGetRetainCount bridge) exist.
+            var rcByAddr: [String: Int] = [:]
+            for addr in order {
+                if let obj = byAddr[addr]?.ref {
+                    rcByAddr[addr] = max(1, Int(CFGetRetainCount(obj)) - 2)
+                }
+            }
+
             // Build strong reference graph among still-alive objects
             var aliveByAddr: [String: AnyObject] = [:]
             for addr in order {
@@ -207,7 +215,9 @@ public enum InlineResultsInstrumenter {
                 adj[addr] = __spDirectObjectEdges(from: obj, knownAddresses: aliveAddrs)
             }
 
-            // Detect cycles via DFS from each alive object
+            // Detect cycles via DFS from each alive object.
+            // For root-scope objects (isScoped == false), every node in the cycle must have
+            // retainCount >= 2 (root variable + strong back-reference) so `weak var` never false-positives.
             func findCyclePath(start: String) -> String? {
                 var visited = Set<String>()
                 var path: [(addr: String, edge: String)] = []
@@ -227,6 +237,17 @@ public enum InlineResultsInstrumenter {
                     return false
                 }
                 if dfs(start) {
+                    // Verify strong cycle if all participants are root-scoped
+                    let cycleAddrs = path.map(\\.addr)
+                    let anyScoped = cycleAddrs.contains { byAddr[$0]?.isScoped == true }
+                    if !anyScoped {
+                        let allStronglyRetained = cycleAddrs.allSatisfy { addr in
+                            (rcByAddr[addr] ?? 0) >= 2
+                        }
+                        if !allStronglyRetained {
+                            return nil
+                        }
+                    }
                     var segments: [String] = []
                     for step in path {
                         let label = byAddr[step.addr].map { "\\($0.name):\\($0.typeName)" } ?? step.addr
@@ -240,10 +261,10 @@ public enum InlineResultsInstrumenter {
             }
 
             for addr in order {
-                guard let item = byAddr[addr], let live = aliveByAddr[addr] else { continue }
+                guard let item = byAddr[addr], aliveByAddr[addr] != nil else { continue }
                 let cycle = findCyclePath(start: addr)
                 if cycle != nil || item.isScoped {
-                    let rc = max(1, Int(CFGetRetainCount(live)) - 2)
+                    let rc = rcByAddr[addr] ?? 1
                     let desc = __spSanitize(cycle ?? "", maxLen: 96)
                     Swift.print("\(leakMarkerPrefix)\\(addr)|\\(item.name)|\\(item.typeName)|\\(item.line)|\\(rc)|\\(desc)")
                 }

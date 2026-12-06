@@ -282,6 +282,9 @@ public final class WorkspaceStore {
         )
         notebooks.insert(newDoc, at: 0)
         selectedNotebookID = newDoc.id
+        if selectedTagFilter != "All", selectedTagFilter != newDoc.tag {
+            selectedTagFilter = "All"
+        }
         diagnostics = []
         inlineResults = [:]
         runtimeInspection = .empty
@@ -300,6 +303,9 @@ public final class WorkspaceStore {
         )
         notebooks.insert(newDoc, at: 0)
         selectedNotebookID = newDoc.id
+        if selectedTagFilter != "All", selectedTagFilter != newDoc.tag {
+            selectedTagFilter = "All"
+        }
         diagnostics = []
         inlineResults = [:]
         runtimeInspection = .empty
