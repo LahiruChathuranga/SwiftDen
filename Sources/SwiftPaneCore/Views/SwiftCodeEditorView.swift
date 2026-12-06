@@ -393,7 +393,20 @@ final class CodeNSTextView: NSTextView {
                 return
             } else {
                 let nextChar = sel.location < nsText.length ? nsText.substring(with: NSRange(location: sel.location, length: 1)) : ""
-                let shouldPair = nextChar.isEmpty || nextChar.rangeOfCharacter(from: .alphanumerics) == nil
+                var shouldPair = nextChar.isEmpty || nextChar.rangeOfCharacter(from: .alphanumerics) == nil
+                // For quotes, only auto-pair when opening a new string (even number of unescaped quotes before caret on this line)
+                if str == "\"", shouldPair {
+                    let lineRange = nsText.lineRange(for: NSRange(location: sel.location, length: 0))
+                    let prefix = nsText.substring(with: NSRange(location: lineRange.location, length: sel.location - lineRange.location))
+                    var quoteCount = 0
+                    var escaped = false
+                    for ch in prefix {
+                        if escaped { escaped = false; continue }
+                        if ch == "\\" { escaped = true; continue }
+                        if ch == "\"" { quoteCount += 1 }
+                    }
+                    shouldPair = (quoteCount % 2 == 0)
+                }
                 if shouldPair {
                     super.insertText(str + closer, replacementRange: sel)
                     setSelectedRange(NSRange(location: sel.location + 1, length: 0))

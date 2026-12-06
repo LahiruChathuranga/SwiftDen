@@ -283,6 +283,8 @@ public final class WorkspaceStore {
         notebooks.insert(newDoc, at: 0)
         selectedNotebookID = newDoc.id
         diagnostics = []
+        inlineResults = [:]
+        runtimeInspection = .empty
         saveImmediately()
         if autoStartEnabled {
             runCurrentNotebook()
@@ -300,6 +302,7 @@ public final class WorkspaceStore {
         selectedNotebookID = newDoc.id
         diagnostics = []
         inlineResults = [:]
+        runtimeInspection = .empty
         if newDoc.resolvesToSwiftUIPreview {
             showPreviewPane = true
         }
@@ -333,6 +336,7 @@ public final class WorkspaceStore {
             selectedNotebookID = notebooks.first?.id
             diagnostics = []
             inlineResults = [:]
+            runtimeInspection = .empty
             if currentNotebook?.resolvesToSwiftUIPreview == false {
                 livePreviewNSView = nil
             }
@@ -347,6 +351,7 @@ public final class WorkspaceStore {
         selectedNotebookID = notebook.id
         diagnostics = []
         inlineResults = [:]
+        runtimeInspection = .empty
         if notebook.resolvesToSwiftUIPreview {
             showPreviewPane = true
         }
@@ -359,14 +364,19 @@ public final class WorkspaceStore {
         guard let idx = currentNotebookIndex, !isFormatting else { return }
         isFormatting = true
         defer { isFormatting = false }
+        let targetID = notebooks[idx].id
         let source = notebooks[idx].code
         do {
             let formatted = try await SwiftCodeFormatter.format(source)
-            notebooks[idx].code = formatted
-            notebooks[idx].updatedAt = Date()
-            saveImmediately()
+            // Only apply if the user hasn't switched notebooks or edited the file mid-format
+            if let liveIdx = notebooks.firstIndex(where: { $0.id == targetID }),
+               notebooks[liveIdx].code == source {
+                notebooks[liveIdx].code = formatted
+                notebooks[liveIdx].updatedAt = Date()
+                saveImmediately()
+            }
         } catch {
-            consoleOutput += "\nFormat error: \(error.localizedDescription)\n"
+            appendConsoleOutput("\nFormat error: \(error.localizedDescription)\n", immediate: true)
         }
     }
 
@@ -381,6 +391,7 @@ public final class WorkspaceStore {
         pendingConsoleBuffer = ""
         diagnostics = []
         inlineResults = [:]
+        runtimeInspection = .empty
         lastExitStatus = nil
         isRunning = true
 
@@ -446,7 +457,7 @@ public final class WorkspaceStore {
     public func stopExecution() {
         engine.stopCurrentRun()
         isRunning = false
-        consoleOutput += "\n⏹ Execution stopped by user.\n"
+        appendConsoleOutput("\n⏹ Execution stopped by user.\n", immediate: true)
     }
 
     public func exportCurrentSwiftFile() {

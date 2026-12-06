@@ -1,5 +1,23 @@
 import Foundation
 
+private final class LockedDataBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func append(_ chunk: Data) {
+        guard !chunk.isEmpty else { return }
+        lock.lock()
+        data.append(chunk)
+        lock.unlock()
+    }
+
+    func snapshot() -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
+    }
+}
+
 public enum SwiftCodeFormatter {
     public enum FormatError: LocalizedError, Sendable {
         case failed(String)
@@ -25,6 +43,16 @@ public enum SwiftCodeFormatter {
             process.standardOutput = stdoutPipe
             process.standardError = stderrPipe
 
+            let outBuf = LockedDataBuffer()
+            let errBuf = LockedDataBuffer()
+
+            stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+                outBuf.append(handle.availableData)
+            }
+            stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+                errBuf.append(handle.availableData)
+            }
+
             try process.run()
 
             if let inputData = source.data(using: .utf8) {
@@ -32,9 +60,15 @@ public enum SwiftCodeFormatter {
             }
             try? stdinPipe.fileHandleForWriting.close()
 
-            let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+            outBuf.append(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+            errBuf.append(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+
+            let outData = outBuf.snapshot()
+            let errData = errBuf.snapshot()
 
             guard process.terminationStatus == 0,
                   let formatted = String(data: outData, encoding: .utf8),

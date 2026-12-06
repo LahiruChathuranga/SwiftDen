@@ -792,6 +792,15 @@ struct FormatterAndEditorTests {
         // Verify standard PNG magic bytes: 89 50 4E 47
         #expect(png?.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47]))
     }
+
+    @Test("PackageDependencyResolver handles SSH git@ URLs with @ version cleanly")
+    func packageResolverHandlesSSHGitURLs() {
+        let source = "// package: git@github.com:apple/swift-algorithms.git @ 1.2.0 product: Algorithms"
+        let directives = PackageDependencyResolver.parseDirectives(from: source)
+        #expect(directives.count == 1)
+        #expect(directives[0].source == .remoteURL(url: "git@github.com:apple/swift-algorithms.git", version: "1.2.0"))
+        #expect(directives[0].productName == "Algorithms")
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests

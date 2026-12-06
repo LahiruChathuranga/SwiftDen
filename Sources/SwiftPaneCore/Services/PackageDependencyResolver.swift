@@ -58,7 +58,11 @@ public enum PackageDependencyResolver {
             }
 
             if remainder.hasPrefix("http://") || remainder.hasPrefix("https://") || remainder.hasPrefix("git@") {
-                if let atRange = remainder.range(of: "@") {
+                // Search backwards for version separator `@` after any `git@` prefix
+                let searchStart = remainder.hasPrefix("git@")
+                    ? remainder.index(remainder.startIndex, offsetBy: 4)
+                    : remainder.startIndex
+                if let atRange = remainder.range(of: "@", options: .backwards, range: searchStart..<remainder.endIndex) {
                     let urlPart = String(remainder[..<atRange.lowerBound]).trimmingCharacters(in: .whitespaces)
                     let verPart = String(remainder[atRange.upperBound...]).trimmingCharacters(in: .whitespaces)
                     results.append(

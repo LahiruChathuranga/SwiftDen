@@ -1,6 +1,6 @@
 cask "swiftpane" do
   version "1.2.1"
-  sha256 "e69b30b6ae22066c3931c39ab35b73a345b5c33d43162227a374e57fcc20e01a"
+  sha256 "9e3c396c31c04004890f864484363e01910337195f37da75c39e90df0c828a28"
 
   url "https://github.com/LahiruChathuranga/SwiftPane/releases/download/v#{version}/SwiftPane-#{version}.dmg"
   name "SwiftPane"

@@ -49,6 +49,36 @@ private func sampleProcessTelemetry(pid: pid_t, elapsedMs: Double) -> ProcessTel
     )
 }
 
+private final class LockedLineFilter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending = ""
+
+    /// Buffers partial lines across OS pipe read chunks so internal markers split mid-line never leak to Console.
+    func push(_ chunk: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        pending += chunk
+        var emitted: [String] = []
+        while let nl = pending.firstIndex(of: "\n") {
+            let line = String(pending[..<nl])
+            pending = String(pending[pending.index(after: nl)...])
+            if !isInternalMarkerLine(line) {
+                emitted.append(line + "\n")
+            }
+        }
+        return emitted.joined()
+    }
+
+    func flushRemaining() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !pending.isEmpty else { return "" }
+        let rem = pending
+        pending = ""
+        return isInternalMarkerLine(rem) ? "" : rem
+    }
+}
+
 private func isInternalMarkerLine(_ line: String) -> Bool {
     line.hasPrefix(InlineResultsInstrumenter.markerPrefix)
         || line.hasPrefix(InlineResultsInstrumenter.memoryMarkerPrefix)
@@ -329,6 +359,7 @@ public final class SwiftExecutionEngine {
 
         let stdoutAccumulator = LockedStringBuffer()
         let stderrAccumulator = LockedStringBuffer()
+        let stdoutLineFilter = LockedLineFilter()
         let telemetryBuffer = LockedTelemetryBuffer()
         let startTime = CFAbsoluteTimeGetCurrent()
 
@@ -336,11 +367,7 @@ public final class SwiftExecutionEngine {
             let data = handle.availableData
             guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
             stdoutAccumulator.append(chunk)
-            // Filter internal inline/memory/trace marker lines out of live console stream
-            let filtered = chunk
-                .components(separatedBy: "\n")
-                .filter { !isInternalMarkerLine($0) }
-                .joined(separator: "\n")
+            let filtered = stdoutLineFilter.push(chunk)
             guard !filtered.isEmpty else { return }
             Task { @MainActor in
                 guard let self, self.runGeneration == generation else { return }
@@ -384,10 +411,7 @@ public final class SwiftExecutionEngine {
                 try? FileManager.default.removeItem(at: tempScriptToDelete)
             }
 
-            let filteredExtraOut = extraOut
-                .components(separatedBy: "\n")
-                .filter { !isInternalMarkerLine($0) }
-                .joined(separator: "\n")
+            let filteredExtraOut = stdoutLineFilter.push(extraOut) + stdoutLineFilter.flushRemaining()
 
             Task { @MainActor in
                 guard let self, self.runGeneration == generation else { return }
