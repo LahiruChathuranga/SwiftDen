@@ -1,6 +1,10 @@
 import SwiftUI
 import AppKit
 
+public extension Notification.Name {
+    static let swiftPaneToggleComment = Notification.Name("SwiftPaneToggleComment")
+}
+
 struct SwiftCodeEditorView: NSViewRepresentable {
     @Binding var text: String
     let diagnostics: [SwiftDiagnostic]
@@ -63,6 +67,10 @@ struct SwiftCodeEditorView: NSViewRepresentable {
             containerView?.rehighlightAndRefreshGutter()
             isUpdatingFromTextChange = false
         }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            containerView?.textView.needsDisplay = true
+        }
     }
 }
 
@@ -123,6 +131,17 @@ final class EditorContainerNSView: NSView {
             name: NSScrollView.didEndLiveScrollNotification,
             object: scrollView
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleToggleComment),
+            name: .swiftPaneToggleComment,
+            object: nil
+        )
+    }
+
+    @objc private func handleToggleComment(_ notification: Notification) {
+        guard window?.firstResponder === textView || window?.isKeyWindow == true else { return }
+        textView.toggleCommentSelection()
     }
 
     deinit {
@@ -330,8 +349,128 @@ final class CodeNSTextView: NSTextView {
         diagnosticsByLine = grouped
     }
 
+    private static let autoPairs: [String: String] = [
+        "(": ")",
+        "{": "}",
+        "[": "]",
+        "\"": "\""
+    ]
+    private static let closingDelimiters: Set<String> = [")", "}", "]", "\""]
+
     override func insertTab(_ sender: Any?) {
         insertText("    ", replacementRange: selectedRange())
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard let str = string as? String, str.count == 1 else {
+            super.insertText(string, replacementRange: replacementRange)
+            return
+        }
+
+        let sel = replacementRange.location == NSNotFound ? selectedRange() : replacementRange
+        let nsText = self.string as NSString
+
+        // Skip over an already-present closing delimiter when typing it directly
+        if sel.length == 0,
+           Self.closingDelimiters.contains(str),
+           sel.location < nsText.length,
+           nsText.substring(with: NSRange(location: sel.location, length: 1)) == str {
+            // For quotes, only skip if not preceded by backslash
+            let isEscaped = str == "\"" && sel.location > 0 && nsText.substring(with: NSRange(location: sel.location - 1, length: 1)) == "\\"
+            if !isEscaped {
+                setSelectedRange(NSRange(location: sel.location + 1, length: 0))
+                return
+            }
+        }
+
+        // Auto-pair opening delimiter (wraps selected text if selection is non-empty)
+        if let closer = Self.autoPairs[str] {
+            if sel.length > 0 {
+                let selectedText = nsText.substring(with: sel)
+                let wrapped = str + selectedText + closer
+                super.insertText(wrapped, replacementRange: sel)
+                setSelectedRange(NSRange(location: sel.location + 1, length: sel.length))
+                return
+            } else {
+                let nextChar = sel.location < nsText.length ? nsText.substring(with: NSRange(location: sel.location, length: 1)) : ""
+                let shouldPair = nextChar.isEmpty || nextChar.rangeOfCharacter(from: .alphanumerics) == nil
+                if shouldPair {
+                    super.insertText(str + closer, replacementRange: sel)
+                    setSelectedRange(NSRange(location: sel.location + 1, length: 0))
+                    return
+                }
+            }
+        }
+
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        let sel = selectedRange()
+        let nsText = self.string as NSString
+        if sel.length == 0, sel.location > 0, sel.location < nsText.length {
+            let prev = nsText.substring(with: NSRange(location: sel.location - 1, length: 1))
+            let next = nsText.substring(with: NSRange(location: sel.location, length: 1))
+            if Self.autoPairs[prev] == next {
+                let pairRange = NSRange(location: sel.location - 1, length: 2)
+                if shouldChangeText(in: pairRange, replacementString: "") {
+                    textStorage?.replaceCharacters(in: pairRange, with: "")
+                    didChangeText()
+                    setSelectedRange(NSRange(location: sel.location - 1, length: 0))
+                }
+                return
+            }
+        }
+        super.deleteBackward(sender)
+    }
+
+    /// Toggles `// ` line comments across the current line or multi-line selection (⌘/).
+    func toggleCommentSelection() {
+        let nsText = self.string as NSString
+        let sel = selectedRange()
+        let affectedRange = nsText.lineRange(for: sel)
+        let block = nsText.substring(with: affectedRange)
+        let hasTrailingNewline = block.hasSuffix("\n")
+        var lines = block.components(separatedBy: "\n")
+        if hasTrailingNewline, lines.last == "" {
+            lines.removeLast()
+        }
+
+        let nonEmptyLines = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let allCommented = !nonEmptyLines.isEmpty && nonEmptyLines.allSatisfy {
+            $0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+        }
+
+        let transformed: [String] = lines.map { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return line }
+            let indent = String(line.prefix { $0 == " " || $0 == "\t" })
+            let rest = String(line.dropFirst(indent.count))
+            if allCommented {
+                if rest.hasPrefix("// ") {
+                    return indent + String(rest.dropFirst(3))
+                } else if rest.hasPrefix("//") {
+                    return indent + String(rest.dropFirst(2))
+                }
+                return line
+            } else {
+                return indent + "// " + rest
+            }
+        }
+
+        let replacement = transformed.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+        if shouldChangeText(in: affectedRange, replacementString: replacement) {
+            textStorage?.replaceCharacters(in: affectedRange, with: replacement)
+            didChangeText()
+            let newEnd = min(affectedRange.location + (replacement as NSString).length, (self.string as NSString).length)
+            if sel.length == 0 {
+                let delta = (replacement as NSString).length - affectedRange.length
+                let newCaret = max(affectedRange.location, min(newEnd, sel.location + delta))
+                setSelectedRange(NSRange(location: newCaret, length: 0))
+            } else {
+                setSelectedRange(NSRange(location: affectedRange.location, length: max(0, newEnd - affectedRange.location)))
+            }
+        }
     }
 
     override func insertNewline(_ sender: Any?) {
@@ -344,19 +483,71 @@ final class CodeNSTextView: NSTextView {
         let trimmed = currentLine.trimmingCharacters(in: .whitespaces)
         let extraIndent = (trimmed.hasSuffix("{") || trimmed.hasSuffix(":")) ? "    " : ""
 
-        insertText("\n" + leadingSpaces + extraIndent, replacementRange: sel)
+        // If pressing Enter between `{` and `}`, split nicely across 3 lines
+        if sel.length == 0,
+           trimmed.hasSuffix("{"),
+           sel.location < nsText.length,
+           nsText.substring(with: NSRange(location: sel.location, length: 1)) == "}" {
+            let block = "\n" + leadingSpaces + "    " + "\n" + leadingSpaces
+            super.insertText(block, replacementRange: sel)
+            setSelectedRange(NSRange(location: sel.location + 1 + leadingSpaces.count + 4, length: 0))
+            return
+        }
+
+        super.insertText("\n" + leadingSpaces + extraIndent, replacementRange: sel)
     }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard !diagnosticsByLine.isEmpty,
-              let layoutManager,
-              let textContainer else { return }
+        guard let layoutManager, let textContainer else { return }
 
         let nsString = string as NSString
-        guard nsString.length > 0 else { return }
-
         let origin = textContainerOrigin
+
+        // 1. Subtle Active Cursor Line Highlight
+        let sel = selectedRange()
+        if sel.length == 0, nsString.length > 0 {
+            let clamped = min(sel.location, nsString.length)
+            let lineRange = nsString.lineRange(for: NSRange(location: min(clamped, max(0, nsString.length - 1)), length: 0))
+            if let activeRect = visualLineRect(for: lineRange, layoutManager: layoutManager, textContainer: textContainer, origin: origin) {
+                let fullRect = NSRect(x: 0, y: activeRect.minY, width: bounds.width, height: activeRect.height)
+                if fullRect.intersects(rect) {
+                    let activeWash = isDark
+                        ? NSColor.white.withAlphaComponent(0.042)
+                        : NSColor.black.withAlphaComponent(0.032)
+                    activeWash.setFill()
+                    fullRect.fill()
+                }
+            }
+        }
+
+        // 2. Matching Bracket Pair Highlight
+        if sel.length == 0, let pair = matchingBracketLocations(around: sel.location, in: nsString) {
+            let bracketFill = isDark
+                ? NSColor.white.withAlphaComponent(0.14)
+                : NSColor.black.withAlphaComponent(0.10)
+            let bracketStroke = isDark
+                ? NSColor.white.withAlphaComponent(0.28)
+                : NSColor.black.withAlphaComponent(0.22)
+            for idx in [pair.0, pair.1] {
+                let glyphIdx = layoutManager.glyphIndexForCharacter(at: idx)
+                guard glyphIdx < layoutManager.numberOfGlyphs else { continue }
+                var bRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIdx, length: 1), in: textContainer)
+                bRect.origin.x += origin.x
+                bRect.origin.y += origin.y
+                let pill = bRect.insetBy(dx: -1.5, dy: -0.5)
+                guard pill.intersects(rect) else { continue }
+                let path = NSBezierPath(roundedRect: pill, xRadius: 3, yRadius: 3)
+                bracketFill.setFill()
+                path.fill()
+                bracketStroke.setStroke()
+                path.lineWidth = 0.75
+                path.stroke()
+            }
+        }
+
+        // 3. Inline Diagnostic Line Washes
+        guard !diagnosticsByLine.isEmpty, nsString.length > 0 else { return }
         for (lineNumber, list) in diagnosticsByLine {
             guard let lineRange = characterRange(forLine: lineNumber, in: nsString),
                   let lineRect = visualLineRect(for: lineRange, layoutManager: layoutManager, textContainer: textContainer, origin: origin) else {
@@ -372,6 +563,43 @@ final class CodeNSTextView: NSTextView {
             wash.setFill()
             fullWidthRect.fill()
         }
+    }
+
+    private func matchingBracketLocations(around caret: Int, in nsString: NSString) -> (Int, Int)? {
+        guard nsString.length >= 2 else { return nil }
+        let openToClose: [unichar: unichar] = [0x28: 0x29, 0x7B: 0x7D, 0x5B: 0x5D] // (), {}, []
+        let closeToOpen: [unichar: unichar] = [0x29: 0x28, 0x7D: 0x7B, 0x5D: 0x5B]
+
+        let candidates = [caret - 1, caret].filter { $0 >= 0 && $0 < nsString.length }
+        for pos in candidates {
+            let ch = nsString.character(at: pos)
+            if let target = openToClose[ch] {
+                var depth = 0
+                var i = pos + 1
+                while i < nsString.length {
+                    let c = nsString.character(at: i)
+                    if c == ch { depth += 1 }
+                    else if c == target {
+                        if depth == 0 { return (pos, i) }
+                        depth -= 1
+                    }
+                    i += 1
+                }
+            } else if let target = closeToOpen[ch] {
+                var depth = 0
+                var i = pos - 1
+                while i >= 0 {
+                    let c = nsString.character(at: i)
+                    if c == ch { depth += 1 }
+                    else if c == target {
+                        if depth == 0 { return (i, pos) }
+                        depth -= 1
+                    }
+                    i -= 1
+                }
+            }
+        }
+        return nil
     }
 
     override func draw(_ dirtyRect: NSRect) {

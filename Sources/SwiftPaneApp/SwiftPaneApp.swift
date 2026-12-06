@@ -15,6 +15,12 @@ struct SwiftPaneApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 800)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    Task { await UpdateCheckerService.presentUpdateCheckAlert() }
+                }
+            }
+
             CommandGroup(replacing: .newItem) {
                 Button("New SwiftUI Playground") {
                     store.createNewNotebook(isSwiftUI: true)
@@ -53,6 +59,18 @@ struct SwiftPaneApp: App {
                     Task { await store.formatCurrentCode() }
                 }
                 .keyboardShortcut("i", modifiers: [.command])
+
+                Button("Toggle Comment") {
+                    NotificationCenter.default.post(name: .swiftPaneToggleComment, object: nil)
+                }
+                .keyboardShortcut("/", modifiers: [.command])
+
+                Button("Command Palette…") {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        store.showCommandPalette.toggle()
+                    }
+                }
+                .keyboardShortcut("k", modifiers: [.command])
 
                 Toggle("Show Inline Results", isOn: $store.showInlineResults)
                     .keyboardShortcut("i", modifiers: [.command, .option])

@@ -53,6 +53,12 @@ public struct MainWorkspaceView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 14)
             }
+
+            if store.showCommandPalette {
+                CommandPaletteView(store: store, isPresented: $store.showCommandPalette)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .zIndex(50)
+            }
         }
         .preferredColorScheme(store.colorSchemeOverride)
         .frame(minWidth: 960, minHeight: 620)
@@ -185,6 +191,18 @@ public struct MainWorkspaceView: View {
 
                 // Right Workspace Controls
                 HStack(spacing: 8) {
+                    // Command Palette (⌘K)
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            store.showCommandPalette.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "command")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showCommandPalette))
+                    .help("Command Palette (⌘K)")
+
                     // Console Drawer Toggle
                     Button {
                         withAnimation(.bouncy(duration: 0.4)) {

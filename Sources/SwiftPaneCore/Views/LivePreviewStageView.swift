@@ -4,6 +4,7 @@ import AppKit
 struct LivePreviewStageView: View {
     @Bindable var store: WorkspaceStore
     @State private var showGrid = true
+    @State private var copiedSnapshot = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,7 +38,84 @@ struct LivePreviewStageView: View {
                 }
                 .labelsHidden()
                 .controlSize(.small)
-                .frame(width: 128)
+                .frame(width: 112)
+
+                // Independent Preview Appearance (Match IDE / Light / Dark)
+                Button {
+                    let all = PreviewAppearanceMode.allCases
+                    if let idx = all.firstIndex(of: store.previewAppearance) {
+                        store.previewAppearance = all[(idx + 1) % all.count]
+                    }
+                } label: {
+                    Image(systemName: store.previewAppearance.icon)
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(SurfaceIconButtonStyle(isActive: store.previewAppearance != .matchIDE, size: 26))
+                .help("Preview Appearance: \(store.previewAppearance.rawValue) (click to cycle)")
+
+                // Interactive Zoom Controls (50% - 200%)
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.16)) {
+                            store.previewZoom = max(0.5, (store.previewZoom - 0.25).roundedToQuarter)
+                        }
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                    .help("Zoom Out Preview")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.16)) {
+                            store.previewZoom = 1.0
+                        }
+                    } label: {
+                        Text("\(Int((store.previewZoom * 100).rounded()))%")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    }
+                    .buttonStyle(SurfacePillButtonStyle(isActive: store.previewZoom != 1.0, horizontalPadding: 6, verticalPadding: 3))
+                    .help("Reset Preview Zoom to 100%")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.16)) {
+                            store.previewZoom = min(2.0, (store.previewZoom + 0.25).roundedToQuarter)
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .buttonStyle(SurfaceIconButtonStyle(size: 22))
+                    .help("Zoom In Preview")
+                }
+
+                // Export / Copy @2x PNG Snapshot
+                Menu {
+                    Button {
+                        if store.copyLivePreviewImage() {
+                            copiedSnapshot = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.4))
+                                copiedSnapshot = false
+                            }
+                        }
+                    } label: {
+                        Label("Copy Preview Image (@2x)", systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        store.exportLivePreviewPNG()
+                    } label: {
+                        Label("Export Preview as PNG (@2x)…", systemImage: "square.and.arrow.down")
+                    }
+                } label: {
+                    SurfaceIconMenuLabel(systemImage: copiedSnapshot ? "checkmark" : "camera", size: 26)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(store.livePreviewNSView == nil)
+                .help("Copy or Export Preview Snapshot (@2x PNG)")
 
                 Button {
                     withAnimation(.snappy) { showGrid.toggle() }
@@ -90,7 +168,7 @@ struct LivePreviewStageView: View {
                     Group {
                         if let fixed = store.previewFrame.targetSize {
                             ScrollView([.horizontal, .vertical]) {
-                                DynamicHostedNSView(hostedView: nsView)
+                                DynamicHostedNSView(hostedView: nsView, appearanceMode: store.previewAppearance)
                                     .frame(width: fixed.width, height: fixed.height)
                                     .clipShape(.rect(cornerRadius: 24))
                                     .overlay(
@@ -98,12 +176,14 @@ struct LivePreviewStageView: View {
                                             .strokeBorder(.primary.opacity(0.14), lineWidth: 1)
                                     )
                                     .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+                                    .scaleEffect(store.previewZoom)
                                     .padding(20)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         } else {
-                            DynamicHostedNSView(hostedView: nsView)
+                            DynamicHostedNSView(hostedView: nsView, appearanceMode: store.previewAppearance)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .scaleEffect(store.previewZoom)
                                 .padding(16)
                         }
                     }
@@ -178,23 +258,43 @@ struct LivePreviewStageView: View {
 
 // MARK: - NSView Container Mounting Hot-Loaded NSHostingView
 
+private extension CGFloat {
+    var roundedToQuarter: CGFloat {
+        (self * 4).rounded() / 4
+    }
+}
+
 private struct DynamicHostedNSView: NSViewRepresentable {
     let hostedView: NSView
+    let appearanceMode: PreviewAppearanceMode
 
     func makeNSView(context: Context) -> PreviewMountNSView {
         let mount = PreviewMountNSView()
         mount.install(hostedView)
+        mount.applyAppearance(appearanceMode)
         return mount
     }
 
     func updateNSView(_ nsView: PreviewMountNSView, context: Context) {
         nsView.install(hostedView)
+        nsView.applyAppearance(appearanceMode)
     }
 }
 
 @MainActor
 private final class PreviewMountNSView: NSView {
     private weak var currentChild: NSView?
+
+    func applyAppearance(_ mode: PreviewAppearanceMode) {
+        switch mode {
+        case .matchIDE:
+            appearance = nil
+        case .light:
+            appearance = NSAppearance(named: .aqua)
+        case .dark:
+            appearance = NSAppearance(named: .darkAqua)
+        }
+    }
 
     func install(_ view: NSView) {
         guard currentChild !== view else { return }

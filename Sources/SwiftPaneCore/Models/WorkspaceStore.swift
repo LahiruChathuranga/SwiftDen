@@ -3,6 +3,22 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+public enum PreviewAppearanceMode: String, CaseIterable, Identifiable, Sendable {
+    case matchIDE = "Match IDE"
+    case light = "Light"
+    case dark = "Dark"
+
+    public var id: String { rawValue }
+
+    public var icon: String {
+        switch self {
+        case .matchIDE: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+}
+
 @MainActor
 @Observable
 public final class WorkspaceStore {
@@ -30,6 +46,9 @@ public final class WorkspaceStore {
 
     // Live Preview Stage Settings
     public var previewFrame: PreviewFramePreset = .freeform
+    public var previewAppearance: PreviewAppearanceMode = .matchIDE
+    public var previewZoom: CGFloat = 1.0
+    public var showCommandPalette: Bool = false
 
     // Execution & Diagnostics State
     public static let maxConsoleCharacters = 120_000
@@ -261,6 +280,26 @@ public final class WorkspaceStore {
         }
     }
 
+    public func createNotebook(from template: PlaygroundTemplate) {
+        let newDoc = PlaygroundNotebook(
+            title: template.title,
+            tag: template.tag,
+            mode: template.mode,
+            code: template.code
+        )
+        notebooks.insert(newDoc, at: 0)
+        selectedNotebookID = newDoc.id
+        diagnostics = []
+        inlineResults = [:]
+        if newDoc.resolvesToSwiftUIPreview {
+            showPreviewPane = true
+        }
+        saveImmediately()
+        if autoStartEnabled {
+            runCurrentNotebook()
+        }
+    }
+
     public func duplicateNotebook(_ notebook: PlaygroundNotebook) {
         var copy = notebook
         copy.id = UUID()
@@ -403,6 +442,54 @@ public final class WorkspaceStore {
         panel.nameFieldStringValue = "\(sanitized.isEmpty ? "Playground" : sanitized).swift"
         if panel.runModal() == .OK, let url = panel.url {
             try? notebook.code.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Renders the currently mounted live SwiftUI preview view to high-resolution `@2x` PNG data.
+    public func renderLivePreviewPNGData(scale: CGFloat = 2.0) -> Data? {
+        guard let view = livePreviewNSView else { return nil }
+        let bounds = view.bounds
+        guard bounds.width > 1, bounds.height > 1 else { return nil }
+
+        let pixelW = max(1, Int((bounds.width * scale).rounded()))
+        let pixelH = max(1, Int((bounds.height * scale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW,
+            pixelsHigh: pixelH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = bounds.size
+
+        view.cacheDisplay(in: bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    @discardableResult
+    public func copyLivePreviewImage() -> Bool {
+        guard let pngData = renderLivePreviewPNGData(),
+              let image = NSImage(data: pngData) else { return false }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([image])
+        return true
+    }
+
+    public func exportLivePreviewPNG() {
+        guard let pngData = renderLivePreviewPNGData() else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        let baseName = (currentNotebook?.title ?? "SwiftPanePreview")
+            .replacingOccurrences(of: " ", with: "")
+            .filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        panel.nameFieldStringValue = "\(baseName.isEmpty ? "SwiftPanePreview" : baseName)@2x.png"
+        if panel.runModal() == .OK, let url = panel.url {
+            try? pngData.write(to: url)
         }
     }
 

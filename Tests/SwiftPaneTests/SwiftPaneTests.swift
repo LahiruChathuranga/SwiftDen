@@ -597,6 +597,61 @@ struct FormatterAndEditorTests {
         #expect(store.consoleOutput.count <= WorkspaceStore.maxConsoleCharacters)
         #expect(store.consoleOutput.contains("trimmed to conserve memory"))
     }
+
+    @Test("Editor toggles single and multi-line comments cleanly")
+    func editorTogglesComments() {
+        final class DummyDelegate: NSObject, NSTextViewDelegate {}
+        let delegate = DummyDelegate()
+        let editor = EditorContainerNSView(
+            initialText: "let a = 1\n    let b = 2\nprint(a + b)",
+            fontSize: 13.5,
+            isDark: true,
+            delegate: delegate
+        )
+
+        // Select first two lines and toggle comments on
+        editor.textView.setSelectedRange(NSRange(location: 0, length: 16))
+        editor.textView.toggleCommentSelection()
+        #expect(editor.textView.string.hasPrefix("// let a = 1\n    // let b = 2\n"))
+
+        // Toggle comments back off
+        editor.textView.toggleCommentSelection()
+        #expect(editor.textView.string == "let a = 1\n    let b = 2\nprint(a + b)")
+    }
+
+    @Test("Templates create notebooks and UpdateChecker compares semantic versions")
+    func templatesAndVersionComparison() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPaneTpl_\(UUID().uuidString)/notebooks.json")
+        defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
+
+        let store = WorkspaceStore(storageURL: tmp, autoStart: false)
+        let template = PlaygroundTemplate.all.first!
+        store.createNotebook(from: template)
+        #expect(store.currentNotebook?.title == template.title)
+        #expect(store.currentNotebook?.code == template.code)
+
+        #expect(UpdateCheckerService.isNewerVersion("v1.2.0", than: "1.1.0") == true)
+        #expect(UpdateCheckerService.isNewerVersion("1.1.0", than: "1.1.0") == false)
+        #expect(UpdateCheckerService.isNewerVersion("1.0.9", than: "1.1.0") == false)
+        #expect(UpdateCheckerService.isNewerVersion("2.0.0", than: "1.9.9") == true)
+    }
+
+    @Test("Live preview PNG exporter renders valid Retina PNG data")
+    func livePreviewPNGExporterProducesValidPNG() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPanePNG_\(UUID().uuidString)/notebooks.json")
+        defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
+
+        let store = WorkspaceStore(storageURL: tmp, autoStart: false)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
+        store.livePreviewNSView = host
+
+        let png = store.renderLivePreviewPNGData(scale: 2.0)
+        #expect(png != nil)
+        // Verify standard PNG magic bytes: 89 50 4E 47
+        #expect(png?.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47]))
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests

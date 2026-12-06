@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.0.0-blue?style=flat-square" alt="Release v1.0.0" />
+    <img src="https://img.shields.io/badge/release-v1.1.0-blue?style=flat-square" alt="Release v1.1.0" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -33,11 +33,13 @@
 
 ## Features
 
-- **Native Liquid Glass macOS Chrome**: Translucent macOS window vibrancy with three neutral surface styles (*Translucent Glass*, *Neutral Graphite*, *High Contrast*), Dark/Light appearance toggle, and a morphing Run/Stop capsule.
-- **Dual Swift Execution Engine**:
-  - **Live SwiftUI Preview (`~0.48s` warm rebuild)**: Any playground defining a `View` struct (`PlaygroundView`, `ContentView`, etc.) compiles via `xcrun swiftc -emit-library` against a persistent module cache and hot-mounts interactively inside the right-hand preview stage (`NSHostingView` via `dlopen`).
+- **Native Liquid Glass macOS Chrome**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral surface styles (*Translucent Glass*, *Neutral Graphite*, *High Contrast*), and a morphing Run/Stop capsule.
+- **Command Palette (`⌘K`) & Curated Templates**: Floating Liquid Glass quick-switcher for notebooks, actions, appearance modes, and 6 starter templates (Liquid Glass Card, Morphing Capsule, Canvas Orbital Rings, Swift 6 TaskGroup, JSON & Codable, Algorithm Benchmark).
+- **Dual Swift Execution Engine + Live Typechecking**:
+  - **Live SwiftUI Preview (`~0.48s` warm rebuild)**: Interactive `NSHostingView` hot-mounting with **independent Light/Dark preview mode**, **50%–200% zoom**, and **`@2x` Retina PNG Copy & Export**.
   - **Swift Script Runner**: Top-level Swift scripts execute via `xcrun swift` with real-time streaming stdout/stderr, execution timing (`ms`), and instant process termination (`Stop`).
-- **Syntax-Highlighted AppKit Code Editor**: Monospaced SF Mono editor with Swift 6 syntax highlighting, smart auto-indent (`Tab` = 4 spaces, auto-indent after `{`), native Find & Replace bar (`⌘F`), 1-click `swift format` (`⌘I`), a synchronized line-number + diagnostic gutter, and a right-hand **Inline Results Margin** (`⌥⌘I`) that displays evaluated values & loop hit counts (`(4×)`) next to lines (click any value to copy).
+  - **Live Background Diagnostics (`swiftc -typecheck`)**: Detects syntax and type errors as you type before you click Run, rendered inline with line highlights and click-to-inspect popovers.
+- **Pro AppKit Code Editor**: Monospaced SF Mono editor with Swift 6 syntax highlighting, active line highlight, matching bracket highlighting, smart auto-pairing (`()`, `{}`, `[]`, `""`), `⌘/` single/multi-line comment toggle, native Find & Replace (`⌘F`), `swift format` (`⌘I`), line-number gutter, and **Inline Results Margin** (`⌥⌘I`).
 - **Draggable Split Layout**: Native macOS `HSplitView` and `VSplitView` dividers between Editor, Live Preview, and Console Drawer.
 - **Swift Package Dependencies**: Import local or remote Swift packages right from a script using top-of-file directives:
   - `// package: /path/to/LocalPackage`
@@ -53,13 +55,21 @@
 
 ## Installation
 
-1. Download **`SwiftPane-1.0.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases) page.
-2. Open the `.dmg` and drag **SwiftPane.app** into **Applications**.
-3. Because v1.0.0 is ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
+### Option 1: Direct DMG Download (Recommended)
+1. Download **`SwiftPane-1.1.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
+2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
+3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh
    xattr -cr /Applications/SwiftPane.app
    ```
    or right-click **SwiftPane.app** → **Open**.
+
+### Option 2: Homebrew Cask
+```zsh
+brew install --cask https://raw.githubusercontent.com/LahiruChathuranga/SwiftPane/main/Casks/swiftpane.rb
+```
+
+*(Built-in update checker: choose **SwiftPane → Check for Updates…** or press `⌘K` → `Check for Updates`.)*
 
 ## Build from Source
 
@@ -87,9 +97,11 @@ open Package.swift
 
 | Shortcut | Action |
 |---|---|
+| `⌘K` | Open Command Palette |
 | `⌘R` | Build & Run Current Playground |
 | `⌘.` | Stop Running Execution |
 | `⇧⌘R` | Toggle Auto-Run on Edit (0.85s debounce) |
+| `⌘/` | Toggle Line / Selection Comment |
 | `⌘I` | Format Swift Code (`swift format`) |
 | `⌥⌘I` | Toggle Inline Results Margin |
 | `⌘F` | Find & Replace in Editor |

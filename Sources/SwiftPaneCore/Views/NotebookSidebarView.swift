@@ -24,6 +24,16 @@ struct NotebookSidebarView: View {
                     } label: {
                         Label("New Swift Script", systemImage: "terminal")
                     }
+                    Divider()
+                    Menu("From Template") {
+                        ForEach(PlaygroundTemplate.all) { template in
+                            Button {
+                                store.createNotebook(from: template)
+                            } label: {
+                                Label(template.title, systemImage: template.icon)
+                            }
+                        }
+                    }
                 } label: {
                     SurfaceIconMenuLabel(systemImage: "plus", size: 26)
                 }
