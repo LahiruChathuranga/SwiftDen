@@ -193,53 +193,39 @@ public struct MainWorkspaceView: View {
 
                 Spacer(minLength: 8)
 
-                // Right Workspace Controls
+                // Right Workspace Controls (3 grouped Liquid Glass controls)
                 HStack(spacing: 8) {
-                    // Interactive Learn Swift Guide (⇧⌘L)
-                    Button {
-                        store.showLearnGuide.toggle()
-                    } label: {
-                        Image(systemName: "book")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showLearnGuide))
-                    .help("Learn Swift: Memory, ARC & Concurrency Guide (⇧⌘L)")
-
-                    // Command Palette (⌘K)
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            store.showCommandPalette.toggle()
+                    // Unified Layout Toggle Capsule (Console | Preview)
+                    HStack(spacing: 2) {
+                        Button {
+                            withAnimation(.bouncy(duration: 0.4)) {
+                                store.showConsoleDrawer.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "rectangle.bottomhalf.inset.filled")
+                                .font(.subheadline)
                         }
-                    } label: {
-                        Image(systemName: "command")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showCommandPalette))
-                    .help("Command Palette (⌘K)")
+                        .buttonStyle(LiquidGlassSegmentButtonStyle(isActive: store.showConsoleDrawer))
+                        .help("Toggle Console Drawer (⇧⌘Y)")
 
-                    // Console Drawer Toggle
-                    Button {
-                        withAnimation(.bouncy(duration: 0.4)) {
-                            store.showConsoleDrawer.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "rectangle.bottomhalf.inset.filled")
-                            .font(.subheadline)
-                    }
-                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showConsoleDrawer))
-                    .help("Toggle Console Drawer (⇧⌘Y)")
+                        Divider()
+                            .frame(height: 14)
+                            .opacity(0.25)
 
-                    // Live Preview Split Toggle
-                    Button {
-                        withAnimation(.bouncy(duration: 0.42)) {
-                            store.showPreviewPane.toggle()
+                        Button {
+                            withAnimation(.bouncy(duration: 0.42)) {
+                                store.showPreviewPane.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "rectangle.righthalf.inset.filled")
+                                .font(.subheadline)
                         }
-                    } label: {
-                        Image(systemName: "rectangle.righthalf.inset.filled")
-                            .font(.subheadline)
+                        .buttonStyle(LiquidGlassSegmentButtonStyle(isActive: store.showPreviewPane))
+                        .help("Toggle Live SwiftUI Preview Pane (⌥⌘P)")
                     }
-                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showPreviewPane))
-                    .help("Toggle Live SwiftUI Preview Pane (⌥⌘P)")
+                    .padding(.horizontal, 4)
+                    .frame(height: 34)
+                    .glassEffect(.regular, in: .capsule)
 
                     // Visual Theme Studio Popover (1-Click Live Preview)
                     Button {
@@ -254,15 +240,62 @@ public struct MainWorkspaceView: View {
                     }
                     .help("Themes & Appearance")
 
-                    // Export .swift File
-                    Button {
-                        store.exportCurrentSwiftFile()
+                    // More Tools & Shortcuts Menu
+                    Menu {
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                store.showCommandPalette.toggle()
+                            }
+                        } label: {
+                            Label("Command Palette…", systemImage: "command")
+                        }
+                        .keyboardShortcut("k", modifiers: .command)
+
+                        Button {
+                            store.showLearnGuide = true
+                        } label: {
+                            Label("Learn Swift Guide…", systemImage: "book")
+                        }
+                        .keyboardShortcut("l", modifiers: [.command, .shift])
+
+                        Divider()
+
+                        Button {
+                            store.exportCurrentSwiftFile()
+                        } label: {
+                            Label("Export .swift File…", systemImage: "square.and.arrow.up")
+                        }
+                        .keyboardShortcut("e", modifiers: [.command, .shift])
+
+                        Button {
+                            Task { await store.formatCurrentCode() }
+                        } label: {
+                            Label("Format Code", systemImage: "text.alignleft")
+                        }
+                        .keyboardShortcut("i", modifiers: .command)
+                        .disabled(store.isFormatting)
+
+                        Divider()
+
+                        Button {
+                            withAnimation(.snappy) {
+                                store.showInlineResults.toggle()
+                            }
+                        } label: {
+                            Label(
+                                store.showInlineResults ? "Hide Inline Results" : "Show Inline Results",
+                                systemImage: "sidebar.right"
+                            )
+                        }
+                        .keyboardShortcut("i", modifiers: [.command, .option])
                     } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.subheadline)
+                        LiquidGlassOrbMenuLabel(systemImage: "ellipsis")
                     }
-                    .buttonStyle(LiquidGlassOrbButtonStyle())
-                    .help("Export .swift File (⇧⌘E)")
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("More Tools & Shortcuts")
                 }
             }
         }

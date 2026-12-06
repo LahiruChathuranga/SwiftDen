@@ -109,6 +109,52 @@ struct LiquidGlassCapsuleButtonStyle: ButtonStyle {
     }
 }
 
+/// Segment icon button for grouped controls inside a shared Liquid Glass capsule (e.g., Console | Preview).
+/// Avoids glass-on-glass stacking while preserving crisp hover, active, and press feedback.
+struct LiquidGlassSegmentButtonStyle: ButtonStyle {
+    var isActive: Bool = false
+    var width: CGFloat = 32
+    var height: CGFloat = 28
+
+    func makeBody(configuration: Configuration) -> some View {
+        LiquidGlassSegmentBody(
+            configuration: configuration,
+            isActive: isActive,
+            width: width,
+            height: height
+        )
+    }
+
+    private struct LiquidGlassSegmentBody: View {
+        let configuration: Configuration
+        let isActive: Bool
+        let width: CGFloat
+        let height: CGFloat
+        @State private var isHovered = false
+
+        private var fillOpacity: Double {
+            if configuration.isPressed { return 0.20 }
+            if isActive { return isHovered ? 0.17 : 0.13 }
+            return isHovered ? 0.08 : 0.0
+        }
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(isActive ? .primary : (isHovered ? .primary : .secondary))
+                .frame(width: width, height: height)
+                .background(
+                    Capsule()
+                        .fill(.primary.opacity(fillOpacity))
+                )
+                .contentShape(.capsule)
+                .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+                .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
 // MARK: - In-Card Surface Button Styles (Avoids Glass-on-Glass Stacking)
 
 /// Clean circular/rounded icon button for headers inside glass panels (Editor, Preview, Console, Sidebar).
