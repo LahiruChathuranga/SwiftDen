@@ -560,10 +560,11 @@ struct SwiftExecutionEngineTests {
             #expect(errors.isEmpty, "SwiftUI template '\(title)' failed typecheck: \(errors.map(\.message))")
         }
 
-        // 2. Execute every Script template & starter script with full instrumentation
+        // 2. Execute every Script template, starter script, and in-app learning lesson
         let scriptSources: [(String, String)] =
             PlaygroundTemplate.all.filter { $0.mode == .script }.map { ($0.title, $0.code) } +
-            PlaygroundNotebook.starterNotebooks.filter { !$0.resolvesToSwiftUIPreview }.map { ($0.title, $0.code) }
+            PlaygroundNotebook.starterNotebooks.filter { !$0.resolvesToSwiftUIPreview }.map { ($0.title, $0.code) } +
+            LearningLesson.all.map { ("Lesson: \($0.title)", $0.code) }
 
         for (title, code) in scriptSources {
             let status: Int32 = await withCheckedContinuation { cont in

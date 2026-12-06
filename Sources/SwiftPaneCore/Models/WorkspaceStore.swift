@@ -66,6 +66,7 @@ public final class WorkspaceStore {
     public var previewAppearance: PreviewAppearanceMode = .matchIDE
     public var previewZoom: CGFloat = 1.0
     public var showCommandPalette: Bool = false
+    public var showLearnGuide: Bool = false
 
     // Execution & Diagnostics State
     public static let maxConsoleCharacters = 120_000

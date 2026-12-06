@@ -133,6 +133,15 @@ struct CommandPaletteView: View {
                 action: { store.colorSchemeOverride = nil }
             ),
             PaletteItem(
+                id: "act-learn",
+                title: "Learn Swift: Memory, ARC & Concurrency Guide",
+                subtitle: "Open interactive in-app developer guides with runnable examples",
+                icon: "book",
+                shortcut: "⇧⌘L",
+                category: "Actions",
+                action: { store.showLearnGuide = true }
+            ),
+            PaletteItem(
                 id: "act-inspector",
                 title: store.rightPaneTab == .runtimeInspector ? "Switch to Live SwiftUI Preview" : "Open Memory & Threads Inspector",
                 subtitle: "Inspect Stack vs. Heap, ARC retain counts, and Thread swimlanes",

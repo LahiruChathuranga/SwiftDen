@@ -63,6 +63,9 @@ public struct MainWorkspaceView: View {
         }
         .preferredColorScheme(store.colorSchemeOverride)
         .frame(minWidth: 960, minHeight: 620)
+        .sheet(isPresented: $store.showLearnGuide) {
+            LearnGuideView(store: store, isPresented: $store.showLearnGuide)
+        }
     }
 
     // MARK: - Top Liquid Glass Command Bar
@@ -192,6 +195,16 @@ public struct MainWorkspaceView: View {
 
                 // Right Workspace Controls
                 HStack(spacing: 8) {
+                    // Interactive Learn Swift Guide (⇧⌘L)
+                    Button {
+                        store.showLearnGuide.toggle()
+                    } label: {
+                        Image(systemName: "book")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showLearnGuide))
+                    .help("Learn Swift: Memory, ARC & Concurrency Guide (⇧⌘L)")
+
                     // Command Palette (⌘K)
                     Button {
                         withAnimation(.snappy(duration: 0.18)) {

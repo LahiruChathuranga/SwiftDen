@@ -72,6 +72,11 @@ struct SwiftPaneApp: App {
                 }
                 .keyboardShortcut("k", modifiers: [.command])
 
+                Button("Learn Swift Guide…") {
+                    store.showLearnGuide.toggle()
+                }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+
                 Toggle("Show Inline Results", isOn: $store.showInlineResults)
                     .keyboardShortcut("i", modifiers: [.command, .option])
 
