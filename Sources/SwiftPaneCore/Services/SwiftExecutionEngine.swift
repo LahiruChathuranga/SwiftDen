@@ -134,6 +134,8 @@ public final class SwiftExecutionEngine {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
         process.arguments = args
+        // Run background typechecks on efficiency cores to preserve battery life.
+        process.qualityOfService = .utility
 
         let stderrPipe = Pipe()
         process.standardOutput = Pipe()
@@ -177,11 +179,18 @@ public final class SwiftExecutionEngine {
         }
     }
 
-    /// Pre-warms SwiftUI & AppKit module caches in the background so user runs take ~0.48s.
+    /// Pre-warms SwiftUI & AppKit module caches in the background if not already cached,
+    /// avoiding unnecessary compiler CPU spikes on subsequent launches.
     public func warmModuleCacheInBackground() {
-        let modCache = moduleCacheURL.path
+        let modCacheURL = moduleCacheURL
+        let modCache = modCacheURL.path
         let scratch = buildScratchURL
         Task.detached(priority: .utility) {
+            // Skip warmup if the persistent module cache already contains compiled .pcm modules
+            if let entries = try? FileManager.default.contentsOfDirectory(atPath: modCache),
+               !entries.isEmpty {
+                return
+            }
             let warmupSrc = scratch.appendingPathComponent("_warmup.swift")
             let warmupOut = scratch.appendingPathComponent("_warmup.dylib")
             let code = """
@@ -192,12 +201,13 @@ public final class SwiftExecutionEngine {
             try? code.write(to: warmupSrc, atomically: true, encoding: .utf8)
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            proc.qualityOfService = .utility
             proc.arguments = [
                 "swiftc",
                 "-Onone",
                 "-module-cache-path", modCache,
                 "-emit-library",
-                "-module-name", "GPWarmup",
+                "-module-name", "SPWarmup",
                 warmupSrc.path,
                 "-o", warmupOut.path
             ]
@@ -473,11 +483,14 @@ public final class SwiftExecutionEngine {
 
                 guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
                     let dlErr = String(cString: dlerror())
+                    try? FileManager.default.removeItem(at: dylibURL)
                     onLog("dlopen error: \(dlErr)\n")
                     onResult(nil, elapsedMs, diags)
                     return
                 }
 
+                // Unlink the temporary dylib once mapped by dyld so disk space is reclaimed on exit
+                try? FileManager.default.removeItem(at: dylibURL)
                 self.loadedHandles.append(handle)
 
                 guard let sym = dlsym(handle, entrySymbol) else {

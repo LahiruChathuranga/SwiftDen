@@ -583,6 +583,20 @@ struct FormatterAndEditorTests {
         #expect(editor.textView.diagnostics.count == 2)
         #expect(editor.textView.diagnostics.first?.severity == .error)
     }
+
+    @Test("WorkspaceStore caps console output to bound memory usage")
+    func workspaceStoreCapsConsoleMemory() {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPaneMem_\(UUID().uuidString)/notebooks.json")
+        defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
+
+        let store = WorkspaceStore(storageURL: tmp, autoStart: false)
+        let hugeChunk = String(repeating: "A", count: WorkspaceStore.maxConsoleCharacters + 25_000)
+        store.appendConsoleOutput(hugeChunk, immediate: true)
+
+        #expect(store.consoleOutput.count <= WorkspaceStore.maxConsoleCharacters)
+        #expect(store.consoleOutput.contains("trimmed to conserve memory"))
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests

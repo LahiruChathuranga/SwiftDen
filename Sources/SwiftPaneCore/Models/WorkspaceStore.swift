@@ -28,6 +28,7 @@ public final class WorkspaceStore {
     public var previewFrame: PreviewFramePreset = .freeform
 
     // Execution & Diagnostics State
+    public static let maxConsoleCharacters = 120_000
     public var isRunning: Bool = false
     public var consoleOutput: String = "Ready — Press ⌘R or click Run to execute with Swift 6.4.\n"
     public var diagnostics: [SwiftDiagnostic] = []
@@ -44,6 +45,8 @@ public final class WorkspaceStore {
     private var autoRunTask: Task<Void, Never>?
     private var liveCheckTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
+    private var pendingConsoleBuffer: String = ""
+    private var consoleFlushTask: Task<Void, Never>?
 
     public init(storageURL: URL? = nil, engine: SwiftExecutionEngine? = nil, autoStart: Bool = true) {
         if let storageURL {
@@ -63,8 +66,7 @@ public final class WorkspaceStore {
 
         if autoStart {
             stdoutCapture.start { [weak self] chunk in
-                guard let self else { return }
-                self.consoleOutput += chunk
+                self?.appendConsoleOutput(chunk)
             }
             self.engine.warmModuleCacheInBackground()
             Task { @MainActor in
@@ -132,10 +134,42 @@ public final class WorkspaceStore {
     private func scheduleLiveTypecheck() {
         liveCheckTask?.cancel()
         engine.stopTypecheck()
+        // Use a gentler debounce in Low Power Mode to reduce background CPU wakeups.
+        let delayMs = ProcessInfo.processInfo.isLowPowerModeEnabled ? 1500 : 700
         liveCheckTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(550))
+            try? await Task.sleep(for: .milliseconds(delayMs))
             guard !Task.isCancelled, !isRunning else { return }
             runLiveTypecheck()
+        }
+    }
+
+    /// Coalesces rapid streaming stdout chunks (~60ms) and caps memory at `maxConsoleCharacters`.
+    public func appendConsoleOutput(_ chunk: String, immediate: Bool = false) {
+        guard !chunk.isEmpty else { return }
+        pendingConsoleBuffer += chunk
+        if immediate {
+            flushPendingConsoleOutput()
+            return
+        }
+        guard consoleFlushTask == nil else { return }
+        consoleFlushTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            flushPendingConsoleOutput()
+        }
+    }
+
+    private func flushPendingConsoleOutput() {
+        consoleFlushTask?.cancel()
+        consoleFlushTask = nil
+        guard !pendingConsoleBuffer.isEmpty else { return }
+        let combined = consoleOutput + pendingConsoleBuffer
+        pendingConsoleBuffer = ""
+        if combined.count > Self.maxConsoleCharacters {
+            let notice = "… (earlier console output trimmed to conserve memory)\n"
+            let keepCount = max(1000, Self.maxConsoleCharacters - notice.count)
+            consoleOutput = notice + String(combined.suffix(keepCount))
+        } else {
+            consoleOutput = combined
         }
     }
 
@@ -290,6 +324,9 @@ public final class WorkspaceStore {
         guard let notebook = currentNotebook else { return }
         liveCheckTask?.cancel()
         engine.stopTypecheck()
+        consoleFlushTask?.cancel()
+        consoleFlushTask = nil
+        pendingConsoleBuffer = ""
         diagnostics = []
         inlineResults = [:]
         lastExitStatus = nil
@@ -303,10 +340,11 @@ public final class WorkspaceStore {
             engine.compileSwiftUIPreview(
                 code: notebook.code,
                 onLog: { [weak self] text in
-                    self?.consoleOutput += text
+                    self?.appendConsoleOutput(text)
                 },
                 onResult: { [weak self] view, ms, diags in
                     guard let self else { return }
+                    self.flushPendingConsoleOutput()
                     self.isRunning = false
                     self.lastDurationMs = ms
                     self.diagnostics = diags
@@ -324,10 +362,11 @@ public final class WorkspaceStore {
                 code: notebook.code,
                 captureInlineResults: showInlineResults,
                 onOutput: { [weak self] chunk in
-                    self?.consoleOutput += chunk
+                    self?.appendConsoleOutput(chunk)
                 },
                 onComplete: { [weak self] status, ms, diags, results in
                     guard let self else { return }
+                    self.flushPendingConsoleOutput()
                     self.isRunning = false
                     self.lastDurationMs = ms
                     self.lastExitStatus = status
@@ -335,9 +374,9 @@ public final class WorkspaceStore {
                     self.inlineResults = results
                     self.showConsoleDrawer = true
                     if status == 0 {
-                        self.consoleOutput += "\n✓ Finished in \(ms) ms (exit 0)\n"
+                        self.appendConsoleOutput("\n✓ Finished in \(ms) ms (exit 0)\n", immediate: true)
                     } else {
-                        self.consoleOutput += "\n✗ Exited with code \(status) (\(ms) ms)\n"
+                        self.appendConsoleOutput("\n✗ Exited with code \(status) (\(ms) ms)\n", immediate: true)
                     }
                 }
             )

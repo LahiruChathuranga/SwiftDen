@@ -33,7 +33,8 @@ private struct WindowVibrancyBackground: NSViewRepresentable {
         let view = NSVisualEffectView()
         view.blendingMode = .behindWindow
         view.material = .underWindowBackground
-        view.state = .active
+        // Freeze backdrop compositing when window is inactive to save GPU & battery.
+        view.state = .followsWindowActiveState
         return view
     }
 
