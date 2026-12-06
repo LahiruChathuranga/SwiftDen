@@ -27,17 +27,27 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 
-# Generate custom Liquid Glass App Icon (.icns)
+# Generate macOS Squircle Liquid Glass App Icon (.icns) from Resources/AppIconSource.png
+ICON_SOURCE="$PROJECT_DIR/Resources/AppIconSource.png"
 ICONSET_ROOT="$(mktemp -d)"
 ICONSET_DIR="$ICONSET_ROOT/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR"
 trap 'rm -rf "$ICONSET_ROOT"' EXIT
 
-swift - "$ICONSET_DIR" << 'SWIFT_ICON'
+swift - "$ICON_SOURCE" "$ICONSET_DIR" "$PROJECT_DIR/Resources/AppIcon.png" << 'SWIFT_ICON'
 import AppKit
 import CoreGraphics
 
-let outDir = CommandLine.arguments[1]
+let sourcePath = CommandLine.arguments[1]
+let outDir = CommandLine.arguments[2]
+let previewOutPath = CommandLine.arguments[3]
+
+guard let sourceImage = NSImage(contentsOfFile: sourcePath),
+      let sourceCG = sourceImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("error: failed to load icon source at \(sourcePath)\n", stderr)
+    exit(1)
+}
+
 let sizes: [(String, Int)] = [
     ("icon_16x16.png", 16),
     ("icon_16x16@2x.png", 32),
@@ -67,57 +77,55 @@ for (filename, px) in sizes {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let ctx = NSGraphicsContext.current!.cgContext
+    ctx.interpolationQuality = .high
+
     let s = CGFloat(px)
-    let pad = s * 0.08
+    // Standard macOS Dock icon outer padding (~9.5% on each side)
+    let pad = s * 0.095
     let rect = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
-    let radius = rect.width * 0.225
+    let radius = rect.width * 0.2237
+    let squirclePath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-    // Clean Flat Graphite Rounded Squircle Base
-    let bgPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    // Soft native macOS Dock drop shadow
     ctx.saveGState()
-    ctx.addPath(bgPath)
-    ctx.clip()
-
-    ctx.setFillColor(CGColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1.0))
-    ctx.fill(rect)
-
-    // Subtle Crisp Outer Rim
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
-    ctx.setLineWidth(max(1.0, s * 0.014))
-    ctx.addPath(bgPath)
-    ctx.strokePath()
-
-    // Inner Frosted Glass Surface
-    let cardInset = s * 0.21
-    let cardRect = CGRect(x: cardInset, y: cardInset, width: s - cardInset * 2, height: s - cardInset * 2)
-    let cardPath = CGPath(roundedRect: cardRect, cornerWidth: cardRect.width * 0.24, cornerHeight: cardRect.width * 0.24, transform: nil)
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.10))
-    ctx.addPath(cardPath)
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -s * 0.016),
+        blur: s * 0.032,
+        color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.34)
+    )
+    ctx.setFillColor(CGColor(red: 0.05, green: 0.08, blue: 0.14, alpha: 1.0))
+    ctx.addPath(squirclePath)
     ctx.fillPath()
-
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.36))
-    ctx.setLineWidth(max(1.0, s * 0.015))
-    ctx.addPath(cardPath)
-    ctx.strokePath()
-
-    // Sharp Monochrome Play Chevron
-    let playPath = CGMutablePath()
-    let cx = s * 0.52
-    let cy = s * 0.50
-    let r = s * 0.15
-    playPath.move(to: CGPoint(x: cx - r * 0.65, y: cy + r * 0.85))
-    playPath.addLine(to: CGPoint(x: cx + r * 0.95, y: cy))
-    playPath.addLine(to: CGPoint(x: cx - r * 0.65, y: cy - r * 0.85))
-    playPath.closeSubpath()
-    ctx.setFillColor(CGColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 0.96))
-    ctx.addPath(playPath)
-    ctx.fillPath()
-
     ctx.restoreGState()
+
+    // Clip artwork cleanly to squircle
+    ctx.saveGState()
+    ctx.addPath(squirclePath)
+    ctx.clip()
+    ctx.draw(sourceCG, in: rect)
+
+    // Subtle Liquid Glass specular inner rim
+    let rimInset = max(0.5, s * 0.004)
+    let rimRect = rect.insetBy(dx: rimInset, dy: rimInset)
+    let rimPath = CGPath(
+        roundedRect: rimRect,
+        cornerWidth: max(1.0, radius - rimInset),
+        cornerHeight: max(1.0, radius - rimInset),
+        transform: nil
+    )
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.28))
+    ctx.setLineWidth(max(0.75, s * 0.008))
+    ctx.addPath(rimPath)
+    ctx.strokePath()
+    ctx.restoreGState()
+
     NSGraphicsContext.restoreGraphicsState()
 
     let pngData = rep.representation(using: .png, properties: [:])!
     try! pngData.write(to: URL(fileURLWithPath: "\(outDir)/\(filename)"))
+    if px == 1024 {
+        try! pngData.write(to: URL(fileURLWithPath: previewOutPath))
+    }
 }
 SWIFT_ICON
 

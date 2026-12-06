@@ -1,6 +1,12 @@
-# SwiftPane
+<p align="center">
+  <img src="Resources/AppIcon.png" width="128" height="128" alt="SwiftPane App Icon" />
+</p>
 
-**SwiftPane** is a native macOS Swift & SwiftUI Playground IDE built in macOS **Liquid Glass** design for fast, daily prototyping.
+<h1 align="center">SwiftPane</h1>
+
+<p align="center">
+  <strong>Native macOS Swift &amp; SwiftUI Playground IDE built in macOS Liquid Glass design.</strong>
+</p>
 
 ## Features
 
