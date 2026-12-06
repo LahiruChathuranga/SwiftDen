@@ -439,7 +439,7 @@ public final class WorkspaceStore {
         } else {
             engine.runSwiftScript(
                 code: notebook.code,
-                captureInlineResults: showInlineResults,
+                captureInlineResults: true,
                 onOutput: { [weak self] chunk in
                     self?.appendConsoleOutput(chunk)
                 },

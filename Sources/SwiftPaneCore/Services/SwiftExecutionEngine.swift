@@ -363,9 +363,20 @@ public final class SwiftExecutionEngine {
         let telemetryBuffer = LockedTelemetryBuffer()
         let startTime = CFAbsoluteTimeGetCurrent()
 
+        // Use a DispatchGroup to guarantee every byte from stdout & stderr reaches EOF
+        // BEFORE we snapshot stdoutAccumulator and parse inline/memory/leak markers.
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        ioGroup.enter()
+
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                ioGroup.leave()
+                return
+            }
+            guard let chunk = String(data: data, encoding: .utf8) else { return }
             stdoutAccumulator.append(chunk)
             let filtered = stdoutLineFilter.push(chunk)
             guard !filtered.isEmpty else { return }
@@ -377,7 +388,12 @@ public final class SwiftExecutionEngine {
 
         stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                ioGroup.leave()
+                return
+            }
+            guard let chunk = String(data: data, encoding: .utf8) else { return }
             stderrAccumulator.append(chunk)
             Task { @MainActor in
                 guard let self, self.runGeneration == generation else { return }
@@ -386,48 +402,42 @@ public final class SwiftExecutionEngine {
         }
 
         process.terminationHandler = { [weak self] proc in
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-
-            let remOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            let extraOut = String(data: remOut, encoding: .utf8) ?? ""
-            let extraErr = String(data: remErr, encoding: .utf8) ?? ""
-            if !extraOut.isEmpty { stdoutAccumulator.append(extraOut) }
-            if !extraErr.isEmpty { stderrAccumulator.append(extraErr) }
-
-            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
-            let fullStdout = stdoutAccumulator.snapshot()
-            let fullStderr = stderrAccumulator.snapshot()
-            let (_, parsedInline, parsedInspection) = InlineResultsInstrumenter.extractInspection(
-                from: fullStdout,
-                telemetry: telemetryBuffer.snapshot(),
-                totalDurationMs: Double(elapsedMs)
-            )
-            let diags = Self.parseDiagnostics(from: fullStderr, sourceFilename: sourceFilename, maxLine: maxUserLine)
             let status = proc.terminationStatus
+            ioGroup.notify(queue: .global(qos: .userInitiated)) {
+                let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
+                let fullStdout = stdoutAccumulator.snapshot()
+                let fullStderr = stderrAccumulator.snapshot()
+                let (_, parsedInline, parsedInspection) = InlineResultsInstrumenter.extractInspection(
+                    from: fullStdout,
+                    telemetry: telemetryBuffer.snapshot(),
+                    totalDurationMs: Double(elapsedMs)
+                )
+                let diags = Self.parseDiagnostics(from: fullStderr, sourceFilename: sourceFilename, maxLine: maxUserLine)
 
-            if let tempScriptToDelete {
-                try? FileManager.default.removeItem(at: tempScriptToDelete)
-            }
-
-            let filteredExtraOut = stdoutLineFilter.push(extraOut) + stdoutLineFilter.flushRemaining()
-
-            Task { @MainActor in
-                guard let self, self.runGeneration == generation else { return }
-                if self.activeProcess === proc {
-                    self.activeProcess = nil
+                if let tempScriptToDelete {
+                    try? FileManager.default.removeItem(at: tempScriptToDelete)
                 }
-                if !filteredExtraOut.isEmpty { onOutput(filteredExtraOut) }
-                if !extraErr.isEmpty { onOutput(extraErr) }
-                onInspection?(parsedInspection)
-                onComplete(status, elapsedMs, diags, parsedInline)
+
+                let trailingOut = stdoutLineFilter.flushRemaining()
+
+                Task { @MainActor in
+                    guard let self, self.runGeneration == generation else { return }
+                    if self.activeProcess === proc {
+                        self.activeProcess = nil
+                    }
+                    if !trailingOut.isEmpty { onOutput(trailingOut) }
+                    onInspection?(parsedInspection)
+                    onComplete(status, elapsedMs, diags, parsedInline)
+                }
             }
         }
 
         do {
             activeProcess = process
             try process.run()
+            // Close parent copies of write ends so pipes signal EOF promptly when child exits
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForWriting.close()
             let childPID = process.processIdentifier
             Task.detached(priority: .utility) {
                 while process.isRunning {
@@ -439,6 +449,8 @@ public final class SwiftExecutionEngine {
                 }
             }
         } catch {
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
             activeProcess = nil
             onOutput("Failed to launch Swift toolchain: \(error.localizedDescription)\n")
             onComplete(-1, 0, [], [:])
