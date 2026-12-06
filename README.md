@@ -34,7 +34,7 @@
 ## Why SwiftPane? (vs. Xcode Playgrounds)
 
 | Capability | SwiftPane | Xcode Playgrounds |
-| :--- | :---: | :---: |
+| :--- | :--- | :--- |
 | **Live Visual Memory Map** (Stack vs. Heap, `0x…` addresses, `MemoryLayout`) | ✅ Built-in | ❌ Requires Instruments |
 | **Automatic Retain Cycle & Leak Detector** (`Person ⇄ Apartment` + `Deallocated` badges) | ✅ Automatic on Run | ❌ Requires Instruments |
 | **Copy-on-Write (`Array`) Buffer Sharing & Split Visualization** | ✅ Built-in | ❌ Not available |
