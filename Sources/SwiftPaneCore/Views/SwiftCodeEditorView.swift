@@ -341,6 +341,12 @@ final class CodeNSTextView: NSTextView {
     private var inlineBannerHitTargets: [(rect: NSRect, diagnostics: [SwiftDiagnostic])] = []
     private var diagnosticPopover: NSPopover?
 
+    // SourceKit-LSP Autocomplete State
+    private var completionPopover: NSPopover?
+    private var completionState = CompletionPopupModel()
+    private var completionTask: Task<Void, Never>?
+    private var completionPrefixRange: NSRange = NSRange(location: 0, length: 0)
+
     private func rebuildDiagnosticIndex() {
         var grouped: [Int: [SwiftDiagnostic]] = [:]
         for diag in diagnostics {
@@ -363,6 +369,190 @@ final class CodeNSTextView: NSTextView {
         "\"": "\""
     ]
     private static let closingDelimiters: Set<String> = [")", "}", "]", "\""]
+
+    override func keyDown(with event: NSEvent) {
+        // Ctrl+Space triggers SourceKit-LSP autocomplete anywhere
+        if event.modifierFlags.contains(.control), event.charactersIgnoringModifiers == " " {
+            requestCompletions(explicit: true)
+            return
+        }
+
+        if let popover = completionPopover, popover.isShown, !completionState.items.isEmpty {
+            switch event.keyCode {
+            case 125: // Down arrow
+                completionState.selectedIndex = (completionState.selectedIndex + 1) % completionState.items.count
+                return
+            case 126: // Up arrow
+                completionState.selectedIndex = (completionState.selectedIndex - 1 + completionState.items.count) % completionState.items.count
+                return
+            case 36, 48: // Return or Tab
+                acceptSelectedCompletion()
+                return
+            case 53: // Escape
+                dismissCompletions()
+                return
+            default:
+                break
+            }
+        }
+
+        super.keyDown(with: event)
+    }
+
+    override func complete(_ sender: Any?) {
+        requestCompletions(explicit: true)
+    }
+
+    func dismissCompletions() {
+        completionTask?.cancel()
+        completionTask = nil
+        completionPopover?.close()
+        completionPopover = nil
+        completionState.items = []
+        completionState.selectedIndex = 0
+    }
+
+    private func acceptSelectedCompletion() {
+        guard completionState.items.indices.contains(completionState.selectedIndex) else {
+            dismissCompletions()
+            return
+        }
+        let item = completionState.items[completionState.selectedIndex]
+        applyCompletion(item)
+    }
+
+    private func applyCompletion(_ item: LSPCompletionItem) {
+        let insertion = item.cleanInsertText
+        let nsText = self.string as NSString
+        let replaceRange = NSRange(
+            location: min(completionPrefixRange.location, nsText.length),
+            length: min(completionPrefixRange.length, max(0, nsText.length - completionPrefixRange.location))
+        )
+        dismissCompletions()
+        if shouldChangeText(in: replaceRange, replacementString: insertion) {
+            textStorage?.replaceCharacters(in: replaceRange, with: insertion)
+            didChangeText()
+            let newCaret = replaceRange.location + (insertion as NSString).length
+            setSelectedRange(NSRange(location: newCaret, length: 0))
+        }
+    }
+
+    private func requestCompletions(explicit: Bool) {
+        completionTask?.cancel()
+        let textSnapshot = self.string
+        let sel = selectedRange()
+        guard sel.length == 0 else {
+            dismissCompletions()
+            return
+        }
+
+        let nsText = textSnapshot as NSString
+        let caret = min(sel.location, nsText.length)
+        let (lineIdx, colIdx, prefix, prefixRange) = completionContext(at: caret, in: nsText)
+
+        // Auto-trigger only after `.` or when popup is already open and user is filtering an identifier
+        if !explicit {
+            let charBeforePrefix = prefixRange.location > 0
+                ? nsText.substring(with: NSRange(location: prefixRange.location - 1, length: 1))
+                : ""
+            let isAfterDot = (charBeforePrefix == ".")
+            let isFilteringOpen = (completionPopover?.isShown == true) && !prefix.isEmpty
+            guard isAfterDot || isFilteringOpen else {
+                dismissCompletions()
+                return
+            }
+        }
+
+        self.completionPrefixRange = prefixRange
+        let delayMs = explicit ? 10 : 120
+
+        completionTask = Task { @MainActor [weak self] in
+            if delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            guard !Task.isCancelled, let self, self.string == textSnapshot else { return }
+
+            let items = await SourceKitLSPService.shared.completions(
+                for: textSnapshot,
+                line: lineIdx,
+                character: colIdx,
+                prefix: prefix,
+                maxResults: 12
+            )
+            guard !Task.isCancelled, self.string == textSnapshot, self.selectedRange().location == caret else { return }
+
+            if items.isEmpty {
+                self.dismissCompletions()
+            } else {
+                self.showCompletions(items, at: caret)
+            }
+        }
+    }
+
+    private func showCompletions(_ items: [LSPCompletionItem], at caret: Int) {
+        completionState.items = items
+        completionState.selectedIndex = 0
+        completionState.onSelect = { [weak self] item in
+            self?.applyCompletion(item)
+        }
+
+        guard let layoutManager, let textContainer else { return }
+        let nsText = self.string as NSString
+        let glyphIndex = nsText.length > 0
+            ? layoutManager.glyphIndexForCharacter(at: min(max(0, caret - 1), nsText.length - 1))
+            : 0
+        var anchorRect: NSRect
+        if glyphIndex < layoutManager.numberOfGlyphs {
+            anchorRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: textContainer)
+            anchorRect.origin.x += textContainerOrigin.x
+            anchorRect.origin.y += textContainerOrigin.y
+        } else {
+            anchorRect = NSRect(x: textContainerOrigin.x + 8, y: textContainerOrigin.y + 8, width: 8, height: 18)
+        }
+
+        if let existing = completionPopover, existing.isShown {
+            return
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .applicationDefined
+        popover.animates = false
+        popover.contentViewController = NSHostingController(rootView: CompletionPopupView(model: completionState))
+        popover.show(relativeTo: anchorRect, of: self, preferredEdge: .maxY)
+        completionPopover = popover
+    }
+
+    private func completionContext(at caret: Int, in nsText: NSString) -> (line: Int, col: Int, prefix: String, prefixRange: NSRange) {
+        var line = 0
+        var lineStart = 0
+        var idx = 0
+        while idx < caret && idx < nsText.length {
+            let lr = nsText.lineRange(for: NSRange(location: idx, length: 0))
+            if NSMaxRange(lr) <= caret && nsText.substring(with: lr).hasSuffix("\n") {
+                line += 1
+                lineStart = NSMaxRange(lr)
+                idx = NSMaxRange(lr)
+            } else {
+                lineStart = lr.location
+                break
+            }
+        }
+        let col = max(0, caret - lineStart)
+
+        var prefixStart = caret
+        while prefixStart > lineStart {
+            let ch = nsText.character(at: prefixStart - 1)
+            let isIdent = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch == 95
+            if isIdent {
+                prefixStart -= 1
+            } else {
+                break
+            }
+        }
+        let prefixRange = NSRange(location: prefixStart, length: caret - prefixStart)
+        let prefix = prefixRange.length > 0 ? nsText.substring(with: prefixRange) : ""
+        return (line, col, prefix, prefixRange)
+    }
 
     override func insertTab(_ sender: Any?) {
         insertText("    ", replacementRange: selectedRange())
@@ -423,6 +613,11 @@ final class CodeNSTextView: NSTextView {
         }
 
         super.insertText(string, replacementRange: replacementRange)
+        if str == "." || str.rangeOfCharacter(from: .alphanumerics) != nil || str == "_" {
+            requestCompletions(explicit: false)
+        } else {
+            dismissCompletions()
+        }
     }
 
     override func deleteBackward(_ sender: Any?) {
@@ -737,6 +932,7 @@ final class CodeNSTextView: NSTextView {
             return
         }
         diagnosticPopover?.close()
+        dismissCompletions()
         super.mouseDown(with: event)
     }
 
@@ -791,6 +987,79 @@ final class CodeNSTextView: NSTextView {
         rect.origin.x += origin.x
         rect.origin.y += origin.y
         return rect
+    }
+}
+
+@MainActor
+@Observable
+private final class CompletionPopupModel {
+    var items: [LSPCompletionItem] = []
+    var selectedIndex: Int = 0
+    var onSelect: ((LSPCompletionItem) -> Void)?
+}
+
+private struct CompletionPopupView: View {
+    var model: CompletionPopupModel
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(model.items.enumerated()), id: \.element.id) { idx, item in
+                        let selected = idx == model.selectedIndex
+                        HStack(spacing: 8) {
+                            Text(item.kind.badgeLetter)
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .frame(width: 18, height: 18)
+                                .background(kindColor(item.kind), in: .rect(cornerRadius: 4))
+
+                            Text(item.label)
+                                .font(.system(size: 12, weight: selected ? .semibold : .regular, design: .monospaced))
+                                .lineLimit(1)
+
+                            Spacer(minLength: 8)
+
+                            if !item.detail.isEmpty {
+                                Text(item.detail)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(selected ? Color.accentColor.opacity(0.22) : Color.clear)
+                        )
+                        .contentShape(.rect(cornerRadius: 7))
+                        .id(idx)
+                        .onTapGesture {
+                            model.onSelect?(item)
+                        }
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: model.selectedIndex) { _, newIdx in
+                proxy.scrollTo(newIdx, anchor: .center)
+            }
+        }
+        .frame(width: 340, height: min(260, CGFloat(max(1, model.items.count)) * 30 + 14))
+    }
+
+    private func kindColor(_ kind: LSPCompletionItem.Kind) -> Color {
+        switch kind {
+        case .method, .function: return .purple
+        case .property, .variable: return .teal
+        case .type: return .cyan
+        case .enumCase: return .orange
+        case .keyword: return .pink
+        case .module: return .blue
+        case .other: return .gray
+        }
     }
 }
 

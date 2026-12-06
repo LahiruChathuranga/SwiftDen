@@ -893,6 +893,26 @@ struct FormatterAndEditorTests {
         #expect(EditorColorTheme.solarized.palette(forSystemDark: true).isDarkCanvas == true)
         #expect(EditorColorTheme.solarized.palette(forSystemDark: false).isDarkCanvas == false)
     }
+
+    @Test("SourceKitLSPService returns real Swift standard library completions")
+    func sourceKitLSPReturnsSwiftCompletions() async {
+        let tmpRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPaneLSPTest_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let lsp = SourceKitLSPService(workspaceRoot: tmpRoot)
+        let code = """
+        import Foundation
+        let greeting = "Hello SwiftPane"
+        greeting.
+        """
+
+        let items = await lsp.completions(for: code, line: 2, character: 9, prefix: "low", maxResults: 20)
+        await lsp.shutdown()
+
+        #expect(!items.isEmpty)
+        #expect(items.contains { $0.label.lowercased().hasPrefix("lowercased") })
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests

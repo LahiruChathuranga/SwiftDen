@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.3.0-blue?style=flat-square" alt="Release v1.3.0" />
+    <img src="https://img.shields.io/badge/release-v1.4.0-blue?style=flat-square" alt="Release v1.4.0" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -40,7 +40,7 @@
   - **Live SwiftUI Preview (`~0.48s` warm rebuild)**: Interactive `NSHostingView` hot-mounting with **independent Light/Dark preview mode**, **50%–200% zoom**, and **`@2x` Retina PNG Copy & Export**.
   - **Swift Script Runner**: Top-level Swift scripts execute via `xcrun swift` with real-time streaming stdout/stderr, execution timing (`ms`), and instant process termination (`Stop`).
   - **Live Background Diagnostics (`swiftc -typecheck`)**: Detects syntax and type errors as you type before you click Run, rendered inline with line highlights and click-to-inspect popovers.
-- **Pro AppKit Code Editor**: Monospaced SF Mono editor with Swift 6 syntax highlighting, active line highlight, matching bracket highlighting, smart auto-pairing (`()`, `{}`, `[]`, `""`), `⌘/` single/multi-line comment toggle, native Find & Replace (`⌘F`), `swift format` (`⌘I`), line-number gutter, and **Inline Results Margin** (`⌥⌘I`).
+- **Pro AppKit Code Editor + `sourcekit-lsp` Autocomplete**: Monospaced SF Mono editor with real **`sourcekit-lsp` code completion** (auto-triggers on `.` and manually via `⌃Space` / `⌥Esc`), Swift 6 syntax highlighting, active line highlight, matching bracket highlighting, smart auto-pairing (`()`, `{}`, `[]`, `""`), `⌘/` single/multi-line comment toggle, native Find & Replace (`⌘F`), `swift format` (`⌘I`), line-number gutter, and **Inline Results Margin** (`⌥⌘I`).
 - **Draggable Split Layout**: Native macOS `HSplitView` and `VSplitView` dividers between Editor, Live Preview, and Console Drawer.
 - **Swift Package Dependencies**: Import local or remote Swift packages right from a script using top-of-file directives:
   - `// package: /path/to/LocalPackage`
@@ -57,7 +57,7 @@
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftPane-1.3.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
+1. Download **`SwiftPane-1.4.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
 2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
 3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh
@@ -99,6 +99,7 @@ open Package.swift
 | Shortcut | Action |
 |---|---|
 | `⌘K` | Open Command Palette |
+| `⌃Space` / `⌥Esc` | Trigger `sourcekit-lsp` Autocomplete |
 | `⌘R` | Build & Run Current Playground |
 | `⌘.` | Stop Running Execution |
 | `⇧⌘R` | Toggle Auto-Run on Edit (0.85s debounce) |
