@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.2.1-blue?style=flat-square" alt="Release v1.2.1" />
+    <img src="https://img.shields.io/badge/release-v1.3.0-blue?style=flat-square" alt="Release v1.3.0" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -33,7 +33,7 @@
 
 ## Features
 
-- **Native Liquid Glass macOS Chrome**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral surface styles (*Translucent Glass*, *Neutral Graphite*, *High Contrast*), and a morphing Run/Stop capsule.
+- **Native Liquid Glass macOS Chrome & 8 Xcode-Style Editor Themes**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral studio backdrops, and **8 curated syntax color themes** (*SwiftPane Default*, *Xcode Civic*, *Xcode Dusk*, *Xcode Midnight*, *Xcode Sunset*, *Xcode Presentation*, *Solarized*, *Dracula*) switchable from the top-bar Palette menu or `⌘K`.
 - **Memory & Concurrency Inspector (`Memory & Threads` tab)**: Designed for Swift learners & debugging — visualizes **Stack vs. Heap** allocations, real hex memory addresses (`0x…`), live **ARC retain counts**, **Copy-on-Write (`Array`) buffer sharing & splitting**, **Thread Swimlane timelines** (`Main Thread` vs. Cooperative Pool workers with `trace(...)` / `await span(...)`), and real OS process memory/thread telemetry (`proc_pidinfo`).
 - **Command Palette (`⌘K`) & Curated Templates**: Floating Liquid Glass quick-switcher for notebooks, actions, appearance modes, and 10 starter templates (including *Struct vs. Class & ARC*, *Copy-on-Write Array*, *Thread Swimlanes*, and *Actor & MainActor Hops*).
 - **Dual Swift Execution Engine + Live Typechecking**:
@@ -57,7 +57,7 @@
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftPane-1.2.1.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
+1. Download **`SwiftPane-1.3.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
 2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
 3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh

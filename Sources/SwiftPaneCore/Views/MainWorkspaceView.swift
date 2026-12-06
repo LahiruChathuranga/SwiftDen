@@ -227,8 +227,16 @@ public struct MainWorkspaceView: View {
                     .buttonStyle(LiquidGlassOrbButtonStyle(isActive: store.showPreviewPane))
                     .help("Toggle Live SwiftUI Preview Pane (⌥⌘P)")
 
-                    // Studio Theme Picker
+                    // Studio & Editor Theme Picker
                     Menu {
+                        Menu("Editor Theme (\(store.editorTheme.rawValue))") {
+                            Picker("Editor Theme", selection: $store.editorTheme) {
+                                ForEach(EditorColorTheme.allCases) { theme in
+                                    Label("\(theme.rawValue) (\(theme.badgeLabel))", systemImage: theme.symbol).tag(theme)
+                                }
+                            }
+                        }
+                        Divider()
                         Picker("Studio Backdrop", selection: $store.studioTheme) {
                             ForEach(StudioTheme.allCases) { theme in
                                 Label(theme.rawValue, systemImage: theme.symbol).tag(theme)
@@ -257,7 +265,7 @@ public struct MainWorkspaceView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Studio Backdrop & Appearance")
+                    .help("Editor Theme, Studio Backdrop & Appearance")
 
                     // Export .swift File
                     Button {
@@ -363,13 +371,10 @@ public struct MainWorkspaceView: View {
                 showInlineResults: store.showInlineResults,
                 fontSize: store.editorFontSize,
                 isDark: effectiveIsDark,
+                editorTheme: store.editorTheme,
                 jumpToLine: $store.jumpToLineRequest
             )
-            .background(
-                effectiveIsDark
-                    ? Color(red: 0.03, green: 0.04, blue: 0.08).opacity(0.56)
-                    : Color.white.opacity(0.62)
-            )
+            .background(store.editorTheme.palette(forSystemDark: effectiveIsDark).canvasColor)
         }
         .background {
             Color.clear

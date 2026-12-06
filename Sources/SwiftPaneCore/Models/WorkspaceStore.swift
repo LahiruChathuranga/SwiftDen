@@ -39,7 +39,16 @@ public final class WorkspaceStore {
     public var showInlineResults: Bool = true
     public var autoRunEnabled: Bool = false
     public var isFormatting: Bool = false
-    public var studioTheme: StudioTheme = .systemTranslucent
+    public var studioTheme: StudioTheme = WorkspaceStore.loadSavedStudioTheme() {
+        didSet {
+            UserDefaults.standard.set(studioTheme.rawValue, forKey: Self.studioThemeDefaultsKey)
+        }
+    }
+    public var editorTheme: EditorColorTheme = WorkspaceStore.loadSavedEditorTheme() {
+        didSet {
+            UserDefaults.standard.set(editorTheme.rawValue, forKey: Self.editorThemeDefaultsKey)
+        }
+    }
     public var colorSchemeOverride: ColorScheme? = WorkspaceStore.loadSavedColorScheme() {
         didSet {
             Self.saveColorScheme(colorSchemeOverride)
@@ -530,6 +539,24 @@ public final class WorkspaceStore {
     // MARK: - Local JSON Persistence
 
     private static let appearanceDefaultsKey = "SwiftPaneAppearance"
+    private static let editorThemeDefaultsKey = "SwiftPaneEditorTheme"
+    private static let studioThemeDefaultsKey = "SwiftPaneStudioTheme"
+
+    private static func loadSavedEditorTheme() -> EditorColorTheme {
+        guard let raw = UserDefaults.standard.string(forKey: editorThemeDefaultsKey),
+              let theme = EditorColorTheme(rawValue: raw) else {
+            return .swiftPaneDefault
+        }
+        return theme
+    }
+
+    private static func loadSavedStudioTheme() -> StudioTheme {
+        guard let raw = UserDefaults.standard.string(forKey: studioThemeDefaultsKey),
+              let theme = StudioTheme(rawValue: raw) else {
+            return .systemTranslucent
+        }
+        return theme
+    }
 
     private static func loadSavedColorScheme() -> ColorScheme? {
         switch UserDefaults.standard.string(forKey: appearanceDefaultsKey) {

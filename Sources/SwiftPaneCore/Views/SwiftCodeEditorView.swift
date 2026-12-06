@@ -12,6 +12,7 @@ struct SwiftCodeEditorView: NSViewRepresentable {
     let showInlineResults: Bool
     let fontSize: CGFloat
     let isDark: Bool
+    let editorTheme: EditorColorTheme
     @Binding var jumpToLine: Int?
 
     func makeCoordinator() -> Coordinator {
@@ -23,6 +24,7 @@ struct SwiftCodeEditorView: NSViewRepresentable {
             initialText: text,
             fontSize: fontSize,
             isDark: isDark,
+            editorTheme: editorTheme,
             delegate: context.coordinator
         )
         context.coordinator.containerView = container
@@ -38,7 +40,7 @@ struct SwiftCodeEditorView: NSViewRepresentable {
         if !context.coordinator.isUpdatingFromTextChange, container.textView.string != text {
             container.setExternalText(text)
         }
-        container.updateAppearance(fontSize: fontSize, isDark: isDark)
+        container.updateAppearance(fontSize: fontSize, isDark: isDark, editorTheme: editorTheme)
         container.updateDiagnostics(diagnostics)
         container.updateInlineResults(inlineResults, visible: showInlineResults)
 
@@ -86,11 +88,19 @@ final class EditorContainerNSView: NSView {
 
     private var currentFontSize: CGFloat
     private var currentIsDark: Bool
+    private var currentEditorTheme: EditorColorTheme
     private let highlighter = SwiftSyntaxHighlighter()
 
-    init(initialText: String, fontSize: CGFloat, isDark: Bool, delegate: NSTextViewDelegate) {
+    init(
+        initialText: String,
+        fontSize: CGFloat,
+        isDark: Bool,
+        editorTheme: EditorColorTheme = .swiftPaneDefault,
+        delegate: NSTextViewDelegate
+    ) {
         self.currentFontSize = fontSize
         self.currentIsDark = isDark
+        self.currentEditorTheme = editorTheme
 
         let textStorage = NSTextStorage()
         let layoutManager = NSLayoutManager()
@@ -246,16 +256,11 @@ final class EditorContainerNSView: NSView {
         gutterView.needsDisplay = true
     }
 
-    func updateAppearance(fontSize: CGFloat, isDark: Bool) {
-        guard fontSize != currentFontSize || isDark != currentIsDark else { return }
+    func updateAppearance(fontSize: CGFloat, isDark: Bool, editorTheme: EditorColorTheme = .swiftPaneDefault) {
+        guard fontSize != currentFontSize || isDark != currentIsDark || editorTheme != currentEditorTheme else { return }
         currentFontSize = fontSize
         currentIsDark = isDark
-        textView.isDark = isDark
-        textView.editorFontSize = fontSize
-        gutterView.isDark = isDark
-        gutterView.fontSize = fontSize
-        resultsMarginView.isDark = isDark
-        resultsMarginView.fontSize = fontSize
+        currentEditorTheme = editorTheme
         rehighlightAndRefreshGutter()
     }
 
@@ -282,20 +287,22 @@ final class EditorContainerNSView: NSView {
 
     func rehighlightAndRefreshGutter() {
         guard let storage = textView.textStorage else { return }
+        let palette = currentEditorTheme.palette(forSystemDark: currentIsDark)
         let selected = textView.selectedRanges
-        highlighter.highlight(storage: storage, fontSize: currentFontSize, isDark: currentIsDark)
+        highlighter.highlight(storage: storage, fontSize: currentFontSize, isDark: currentIsDark, theme: currentEditorTheme)
         textView.selectedRanges = selected
         textView.typingAttributes = [
             .font: NSFont.monospacedSystemFont(ofSize: currentFontSize, weight: .regular),
-            .foregroundColor: highlighter.baseTextColor(isDark: currentIsDark)
+            .foregroundColor: palette.baseText
         ]
-        textView.isDark = currentIsDark
+        textView.insertionPointColor = palette.insertionPoint
+        textView.isDark = palette.isDarkCanvas
         textView.editorFontSize = currentFontSize
         textView.needsDisplay = true
-        gutterView.isDark = currentIsDark
+        gutterView.isDark = palette.isDarkCanvas
         gutterView.fontSize = currentFontSize
         gutterView.needsDisplay = true
-        resultsMarginView.isDark = currentIsDark
+        resultsMarginView.isDark = palette.isDarkCanvas
         resultsMarginView.fontSize = currentFontSize
         resultsMarginView.needsDisplay = true
     }
@@ -1045,58 +1052,40 @@ public final class SwiftSyntaxHighlighter {
 
     public init() {}
 
-    public func baseTextColor(isDark: Bool) -> NSColor {
-        isDark
-            ? NSColor(calibratedRed: 0.92, green: 0.95, blue: 0.99, alpha: 1.0)
-            : NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.18, alpha: 1.0)
+    public func baseTextColor(isDark: Bool, theme: EditorColorTheme = .swiftPaneDefault) -> NSColor {
+        theme.palette(forSystemDark: isDark).baseText
     }
 
-    public func highlight(storage: NSTextStorage, fontSize: CGFloat, isDark: Bool) {
+    public func highlight(
+        storage: NSTextStorage,
+        fontSize: CGFloat,
+        isDark: Bool,
+        theme: EditorColorTheme = .swiftPaneDefault
+    ) {
         let fullRange = NSRange(location: 0, length: storage.length)
         guard fullRange.length > 0 else { return }
 
+        let palette = theme.palette(forSystemDark: isDark)
         let regularFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         let boldFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold)
-
-        let typeColor = isDark
-            ? NSColor(calibratedRed: 0.36, green: 0.86, blue: 0.98, alpha: 1.0)
-            : NSColor(calibratedRed: 0.04, green: 0.46, blue: 0.68, alpha: 1.0)
-        let memberColor = isDark
-            ? NSColor(calibratedRed: 0.68, green: 0.76, blue: 1.00, alpha: 1.0)
-            : NSColor(calibratedRed: 0.28, green: 0.32, blue: 0.76, alpha: 1.0)
-        let keywordColor = isDark
-            ? NSColor(calibratedRed: 1.00, green: 0.44, blue: 0.68, alpha: 1.0)
-            : NSColor(calibratedRed: 0.76, green: 0.12, blue: 0.44, alpha: 1.0)
-        let attrColor = isDark
-            ? NSColor(calibratedRed: 0.98, green: 0.68, blue: 0.34, alpha: 1.0)
-            : NSColor(calibratedRed: 0.74, green: 0.38, blue: 0.04, alpha: 1.0)
-        let numberColor = isDark
-            ? NSColor(calibratedRed: 0.44, green: 0.94, blue: 0.74, alpha: 1.0)
-            : NSColor(calibratedRed: 0.06, green: 0.54, blue: 0.38, alpha: 1.0)
-        let stringColor = isDark
-            ? NSColor(calibratedRed: 1.00, green: 0.62, blue: 0.46, alpha: 1.0)
-            : NSColor(calibratedRed: 0.78, green: 0.24, blue: 0.12, alpha: 1.0)
-        let commentColor = isDark
-            ? NSColor(calibratedRed: 0.50, green: 0.58, blue: 0.68, alpha: 1.0)
-            : NSColor(calibratedRed: 0.42, green: 0.48, blue: 0.56, alpha: 1.0)
 
         storage.beginEditing()
         storage.setAttributes([
             .font: regularFont,
-            .foregroundColor: baseTextColor(isDark: isDark)
+            .foregroundColor: palette.baseText
         ], range: fullRange)
 
         let text = storage.string
 
-        applyRule(memberRegex, in: text, range: fullRange, storage: storage, color: memberColor, font: regularFont)
-        applyRule(typeRegex, in: text, range: fullRange, storage: storage, color: typeColor, font: regularFont)
-        applyRule(numberRegex, in: text, range: fullRange, storage: storage, color: numberColor, font: regularFont)
-        applyRule(attributeRegex, in: text, range: fullRange, storage: storage, color: attrColor, font: boldFont)
-        applyRule(keywordRegex, in: text, range: fullRange, storage: storage, color: keywordColor, font: boldFont)
-        applyRule(stringRegex, in: text, range: fullRange, storage: storage, color: stringColor, font: regularFont)
-        applyRule(multilineStringRegex, in: text, range: fullRange, storage: storage, color: stringColor, font: regularFont)
-        applyRule(lineCommentRegex, in: text, range: fullRange, storage: storage, color: commentColor, font: regularFont)
-        applyRule(blockCommentRegex, in: text, range: fullRange, storage: storage, color: commentColor, font: regularFont)
+        applyRule(memberRegex, in: text, range: fullRange, storage: storage, color: palette.member, font: regularFont)
+        applyRule(typeRegex, in: text, range: fullRange, storage: storage, color: palette.type, font: regularFont)
+        applyRule(numberRegex, in: text, range: fullRange, storage: storage, color: palette.number, font: regularFont)
+        applyRule(attributeRegex, in: text, range: fullRange, storage: storage, color: palette.attribute, font: boldFont)
+        applyRule(keywordRegex, in: text, range: fullRange, storage: storage, color: palette.keyword, font: boldFont)
+        applyRule(stringRegex, in: text, range: fullRange, storage: storage, color: palette.string, font: regularFont)
+        applyRule(multilineStringRegex, in: text, range: fullRange, storage: storage, color: palette.string, font: regularFont)
+        applyRule(lineCommentRegex, in: text, range: fullRange, storage: storage, color: palette.comment, font: regularFont)
+        applyRule(blockCommentRegex, in: text, range: fullRange, storage: storage, color: palette.comment, font: regularFont)
 
         storage.endEditing()
     }

@@ -155,7 +155,24 @@ struct CommandPaletteView: View {
             )
         ])
 
-        // 3. Templates
+        // 3. Editor Color Themes
+        for theme in EditorColorTheme.allCases {
+            items.append(
+                PaletteItem(
+                    id: "theme-\(theme.id)",
+                    title: "Editor Theme: \(theme.rawValue)",
+                    subtitle: "\(theme.badgeLabel) syntax highlighting palette",
+                    icon: theme.symbol,
+                    shortcut: store.editorTheme == theme ? "Active" : nil,
+                    category: "Themes",
+                    action: {
+                        store.editorTheme = theme
+                    }
+                )
+            )
+        }
+
+        // 4. Templates
         for tpl in PlaygroundTemplate.all {
             items.append(
                 PaletteItem(

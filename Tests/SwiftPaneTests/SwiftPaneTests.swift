@@ -867,6 +867,32 @@ struct FormatterAndEditorTests {
         #expect(directives[0].source == .remoteURL(url: "git@github.com:apple/swift-algorithms.git", version: "1.2.0"))
         #expect(directives[0].productName == "Algorithms")
     }
+
+    @Test("All EditorColorThemes produce distinct syntax palettes and apply cleanly to editor")
+    func allEditorColorThemesApplyCleanly() {
+        let highlighter = SwiftSyntaxHighlighter()
+        let storage = NSTextStorage(string: "import SwiftUI\nlet count = 42 // comment")
+
+        for theme in EditorColorTheme.allCases {
+            let darkPalette = theme.palette(forSystemDark: true)
+            let lightPalette = theme.palette(forSystemDark: false)
+            #expect(darkPalette.keyword != darkPalette.comment)
+            #expect(lightPalette.keyword != lightPalette.comment)
+
+            highlighter.highlight(storage: storage, fontSize: 13.5, isDark: true, theme: theme)
+            let kwColor = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            #expect(kwColor == darkPalette.keyword)
+        }
+
+        // Dedicated dark/light themes keep their intended canvas polarity
+        #expect(EditorColorTheme.xcodeCivic.palette(forSystemDark: false).isDarkCanvas == true)
+        #expect(EditorColorTheme.dracula.palette(forSystemDark: false).isDarkCanvas == true)
+        #expect(EditorColorTheme.xcodeSunset.palette(forSystemDark: true).isDarkCanvas == false)
+        #expect(EditorColorTheme.xcodePresentation.palette(forSystemDark: true).isDarkCanvas == false)
+        // Adaptive themes follow system polarity
+        #expect(EditorColorTheme.solarized.palette(forSystemDark: true).isDarkCanvas == true)
+        #expect(EditorColorTheme.solarized.palette(forSystemDark: false).isDarkCanvas == false)
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests
