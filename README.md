@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.5.2-blue?style=flat-square" alt="Release v1.5.2" />
+    <img src="https://img.shields.io/badge/release-v1.6.0-blue?style=flat-square" alt="Release v1.6.0" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -80,7 +80,7 @@ Interactive, runnable developer guides designed to be explored live inside Swift
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftPane-1.5.2.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
+1. Download **`SwiftPane-1.6.0.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
 2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
 3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh
@@ -126,6 +126,9 @@ open Package.swift
 | `⌘K` | Open Command Palette |
 | `⇧⌘L` | Open In-App Learn Swift Guide |
 | `⌃Space` / `⌥Esc` | Trigger `sourcekit-lsp` Autocomplete |
+| `⌥`-Click / `⌃⌘/` | Show `sourcekit-lsp` Quick Help (Type & Docs) |
+| `⌥⌘E` | Select Word / Add Next Occurrence (Multi-Cursor) |
+| `⌃⇧↑` / `⌃⇧↓` / `⌃⇧`-Click | Add Multi-Cursor Above / Below / at Click (`Esc` to exit) |
 | `⌘R` | Build & Run Current Playground |
 | `⌘.` | Stop Running Execution |
 | `⇧⌘R` | Toggle Auto-Run on Edit (0.85s debounce) |

@@ -899,6 +899,48 @@ struct FormatterAndEditorTests {
         #expect(tv.string == "one\ntwo")
     }
 
+    @Test("Editor multi-cursor: add next occurrence, cursor above/below, multi-insert, and multi-delete")
+    func editorMultiCursorEditing() {
+        final class DummyDelegate: NSObject, NSTextViewDelegate {}
+        let delegate = DummyDelegate()
+        let editor = EditorContainerNSView(
+            initialText: "let score = 10\nprint(score)\nlet next = score + 1",
+            fontSize: 13.5,
+            isDark: true,
+            delegate: delegate
+        )
+        let tv = editor.textView
+
+        // 1. Caret inside "score" -> first ⌥⌘E selects word, next two ⌥⌘E add both other occurrences
+        tv.setSelectedRange(NSRange(location: 5, length: 0))
+        tv.performEditorAction(.addNextOccurrence)
+        #expect(tv.activeCursorRanges.count == 1)
+        #expect((tv.string as NSString).substring(with: tv.selectedRange()) == "score")
+
+        tv.performEditorAction(.addNextOccurrence)
+        tv.performEditorAction(.addNextOccurrence)
+        #expect(tv.activeCursorRanges.count == 3)
+
+        // 2. Typing replaces all 3 occurrences simultaneously
+        tv.insertText("points", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(tv.string == "let points = 10\nprint(points)\nlet next = points + 1")
+        #expect(tv.activeCursorRanges.count == 3)
+
+        // 3. Backspace deletes one char at every cursor simultaneously
+        tv.deleteBackward(nil)
+        #expect(tv.string == "let point = 10\nprint(point)\nlet next = point + 1")
+
+        // 4. Add cursor below across lines and type prefix simultaneously
+        tv.clearMultiCursors()
+        tv.string = "alpha\nbeta\ngamma"
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        tv.performEditorAction(.addCursorBelow)
+        tv.performEditorAction(.addCursorBelow)
+        #expect(tv.activeCursorRanges.count == 3)
+        tv.insertText("- ", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(tv.string == "- alpha\n- beta\n- gamma")
+    }
+
     @Test("Templates create notebooks and UpdateChecker compares semantic versions")
     func templatesAndVersionComparison() {
         let tmp = FileManager.default.temporaryDirectory
@@ -986,6 +1028,27 @@ struct FormatterAndEditorTests {
 
         #expect(!items.isEmpty)
         #expect(items.contains { $0.label.lowercased().hasPrefix("lowercased") })
+    }
+
+    @Test("SourceKitLSPService returns real Quick-Help hover declaration and docs")
+    func sourceKitLSPReturnsHoverQuickHelp() async {
+        let tmpRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftPaneLSPHoverTest_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let lsp = SourceKitLSPService(workspaceRoot: tmpRoot)
+        let code = """
+        import Foundation
+        let greeting = "Hello SwiftPane"
+        let lower = greeting.lowercased()
+        """
+
+        // Character 13 on line 2 is inside `greeting` (or 24 is inside `lowercased`)
+        let info = await lsp.hover(for: code, line: 2, character: 24)
+        await lsp.shutdown()
+
+        #expect(info != nil)
+        #expect(info?.declaration.contains("lowercased") == true || info?.rawMarkdown.contains("lowercased") == true)
     }
 }
 

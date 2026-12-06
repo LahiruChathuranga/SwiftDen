@@ -12,6 +12,10 @@ public enum EditorCommandAction: String, Sendable {
     case insertLineBelow
     case insertLineAbove
     case selectLine
+    case addNextOccurrence
+    case addCursorAbove
+    case addCursorBelow
+    case showQuickHelp
 }
 
 public extension Notification.Name {
@@ -274,6 +278,7 @@ final class EditorContainerNSView: NSView {
 
     func setExternalText(_ newText: String) {
         textView.dismissCompletions()
+        textView.clearMultiCursors()
         textView.string = newText
         rehighlightAndRefreshGutter()
         if let tc = textView.textContainer, let lm = textView.layoutManager {
@@ -373,6 +378,24 @@ final class CodeNSTextView: NSTextView {
     private var completionPopover: NSPopover?
     private var completionState = CompletionPopupModel()
     private var completionTask: Task<Void, Never>?
+    private var quickHelpPopover: NSPopover?
+    private var quickHelpTask: Task<Void, Never>?
+
+    /// Explicit multi-cursor ranges (AppKit's `NSTextView.selectedRanges` collapses multiple zero-length carets).
+    /// Empty when in normal single-cursor mode; contains 2+ sorted ranges when multi-cursor is active.
+    private(set) var multiCursorRanges: [NSRange] = []
+
+    var activeCursorRanges: [NSRange] {
+        multiCursorRanges.count > 1 ? multiCursorRanges : [selectedRange()]
+    }
+
+    func clearMultiCursors() {
+        guard !multiCursorRanges.isEmpty else { return }
+        let primary = multiCursorRanges.first ?? selectedRange()
+        multiCursorRanges = []
+        setSelectedRange(primary)
+        needsDisplay = true
+    }
     private var completionPrefixRange: NSRange = NSRange(location: 0, length: 0)
 
     private func rebuildDiagnosticIndex() {
@@ -425,6 +448,24 @@ final class CodeNSTextView: NSTextView {
         }
 
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Escape collapses multi-cursor back to primary cursor
+        if event.keyCode == 53, multiCursorRanges.count > 1 {
+            clearMultiCursors()
+            return
+        }
+        // Plain navigation arrows exit multi-cursor mode
+        if mods.isEmpty, [123, 124, 125, 126].contains(event.keyCode), multiCursorRanges.count > 1 {
+            clearMultiCursors()
+        }
+        // ⌃⇧↑ / ⌃⇧↓ (Add cursor above / below)
+        if mods == [.control, .shift], event.keyCode == 126 {
+            addCursor(above: true)
+            return
+        }
+        if mods == [.control, .shift], event.keyCode == 125 {
+            addCursor(above: false)
+            return
+        }
         // ⇧⌥↓ (VS Code duplicate line down)
         if mods == [.shift, .option], event.keyCode == 125 {
             duplicateSelectionOrLine()
@@ -613,6 +654,10 @@ final class CodeNSTextView: NSTextView {
     }
 
     override func insertTab(_ sender: Any?) {
+        if multiCursorRanges.count > 1 {
+            applyMultiCursorInsert("    ")
+            return
+        }
         let sel = selectedRange()
         if sel.length > 0 {
             let nsText = self.string as NSString
@@ -630,6 +675,10 @@ final class CodeNSTextView: NSTextView {
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
+        if multiCursorRanges.count > 1, let str = string as? String {
+            applyMultiCursorInsert(str)
+            return
+        }
         guard let str = string as? String, str.count == 1 else {
             super.insertText(string, replacementRange: replacementRange)
             return
@@ -692,6 +741,10 @@ final class CodeNSTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
+        if multiCursorRanges.count > 1 {
+            applyMultiCursorDeleteBackward()
+            return
+        }
         let sel = selectedRange()
         let nsText = self.string as NSString
         if sel.length == 0, sel.location > 0, sel.location < nsText.length {
@@ -736,6 +789,14 @@ final class CodeNSTextView: NSTextView {
             insertLineAbove()
         case .selectLine:
             selectCurrentLine()
+        case .addNextOccurrence:
+            addNextOccurrence()
+        case .addCursorAbove:
+            addCursor(above: true)
+        case .addCursorBelow:
+            addCursor(above: false)
+        case .showQuickHelp:
+            requestQuickHelp(at: selectedRange().location)
         }
     }
 
@@ -1064,6 +1125,10 @@ final class CodeNSTextView: NSTextView {
     }
 
     override func insertNewline(_ sender: Any?) {
+        if multiCursorRanges.count > 1 {
+            applyMultiCursorInsert("\n")
+            return
+        }
         let nsText = string as NSString
         let sel = selectedRange()
         let lineRange = nsText.lineRange(for: NSRange(location: sel.location, length: 0))
@@ -1133,6 +1198,31 @@ final class CodeNSTextView: NSTextView {
                 bracketStroke.setStroke()
                 path.lineWidth = 0.75
                 path.stroke()
+            }
+        }
+
+        // 2b. Multi-Cursor Secondary Selection Highlights & Caret Bars
+        if multiCursorRanges.count > 1 {
+            let selColor = NSColor.selectedTextBackgroundColor.withAlphaComponent(isDark ? 0.55 : 0.45)
+            let caretColor = insertionPointColor ?? .labelColor
+            for (idx, range) in multiCursorRanges.enumerated() {
+                if idx == 0 { continue } // Primary range is drawn by NSTextView itself
+                if range.length > 0 {
+                    let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                    var selRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+                    selRect.origin.x += origin.x
+                    selRect.origin.y += origin.y
+                    if selRect.intersects(rect) {
+                        selColor.setFill()
+                        NSBezierPath(roundedRect: selRect, xRadius: 2, yRadius: 2).fill()
+                    }
+                } else {
+                    let caretRect = caretVisualRect(at: range.location, layoutManager: layoutManager, textContainer: textContainer, origin: origin)
+                    if caretRect.intersects(rect) {
+                        caretColor.setFill()
+                        caretRect.fill()
+                    }
+                }
             }
         }
 
@@ -1307,8 +1397,284 @@ final class CodeNSTextView: NSTextView {
             return
         }
         diagnosticPopover?.close()
+        quickHelpPopover?.close()
         dismissCompletions()
+
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // ⌥-click triggers SourceKit-LSP Quick Help (Xcode muscle memory)
+        if mods == [.option] {
+            let charIdx = characterIndexForInsertion(at: point)
+            requestQuickHelp(at: charIdx)
+            return
+        }
+        // ⌃⇧-click (Xcode) or ⌥⌘-click toggles/adds a multi-cursor at clicked position
+        if mods == [.control, .shift] || mods == [.option, .command] {
+            let charIdx = characterIndexForInsertion(at: point)
+            toggleMultiCursor(at: charIdx)
+            return
+        }
+
+        clearMultiCursors()
         super.mouseDown(with: event)
+    }
+
+    // MARK: - Multi-Cursor Editing
+
+    private func caretVisualRect(
+        at charIndex: Int,
+        layoutManager: NSLayoutManager,
+        textContainer: NSTextContainer,
+        origin: NSPoint
+    ) -> NSRect {
+        let nsText = self.string as NSString
+        if nsText.length == 0 {
+            return NSRect(x: origin.x, y: origin.y, width: 1.5, height: max(16, editorFontSize * 1.25))
+        }
+        let isAtEnd = charIndex >= nsText.length
+        let probeIdx = isAtEnd ? nsText.length - 1 : max(0, charIndex)
+        let glyphIdx = layoutManager.glyphIndexForCharacter(at: probeIdx)
+        guard glyphIdx < layoutManager.numberOfGlyphs else {
+            return NSRect(x: origin.x, y: origin.y, width: 1.5, height: max(16, editorFontSize * 1.25))
+        }
+        var glyphRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIdx, length: 1), in: textContainer)
+        glyphRect.origin.x += origin.x
+        glyphRect.origin.y += origin.y
+        let x = isAtEnd ? glyphRect.maxX : glyphRect.minX
+        return NSRect(x: x, y: glyphRect.minY, width: 1.5, height: max(14, glyphRect.height))
+    }
+
+    private func setMultiCursors(_ ranges: [NSRange]) {
+        let sorted = ranges.sorted { $0.location < $1.location }
+        if sorted.count > 1 {
+            multiCursorRanges = sorted
+            setSelectedRange(sorted[0])
+        } else {
+            multiCursorRanges = []
+            if let only = sorted.first {
+                setSelectedRange(only)
+            }
+        }
+        needsDisplay = true
+    }
+
+    func toggleMultiCursor(at charIndex: Int) {
+        let clamped = max(0, min(charIndex, (self.string as NSString).length))
+        var ranges = activeCursorRanges
+        if let existingIdx = ranges.firstIndex(where: { $0.location == clamped && $0.length == 0 }), ranges.count > 1 {
+            ranges.remove(at: existingIdx)
+        } else if !ranges.contains(where: { $0.location == clamped && $0.length == 0 }) {
+            ranges.append(NSRange(location: clamped, length: 0))
+        }
+        setMultiCursors(ranges)
+    }
+
+    /// Selects the word under the caret, or adds the next occurrence of the current selection as a multi-cursor (⌥⌘E).
+    func addNextOccurrence() {
+        let nsText = self.string as NSString
+        guard nsText.length > 0 else { return }
+
+        var ranges = activeCursorRanges
+        let primary = ranges.first ?? selectedRange()
+
+        // If nothing is selected yet, select the identifier word under the caret
+        if primary.length == 0 {
+            let wordRange = identifierWordRange(at: primary.location, in: nsText)
+            if wordRange.length > 0 {
+                setMultiCursors([wordRange])
+            }
+            return
+        }
+
+        let needle = nsText.substring(with: primary)
+        guard !needle.isEmpty else { return }
+
+        let searchStart = NSMaxRange(ranges.last ?? primary)
+        var nextMatch = NSRange(location: NSNotFound, length: 0)
+
+        if searchStart < nsText.length {
+            nextMatch = nsText.range(
+                of: needle,
+                options: [],
+                range: NSRange(location: searchStart, length: nsText.length - searchStart)
+            )
+        }
+        // Wrap around to top of document if not found below
+        if nextMatch.location == NSNotFound && primary.location > 0 {
+            nextMatch = nsText.range(
+                of: needle,
+                options: [],
+                range: NSRange(location: 0, length: primary.location)
+            )
+        }
+
+        guard nextMatch.location != NSNotFound, !ranges.contains(nextMatch) else { return }
+        ranges.append(nextMatch)
+        setMultiCursors(ranges)
+        scrollRangeToVisible(nextMatch)
+    }
+
+    /// Adds a cursor on the line directly above or below the outermost current cursor (⌃⇧↑ / ⌃⇧↓).
+    func addCursor(above: Bool) {
+        let nsText = self.string as NSString
+        guard nsText.length > 0 else { return }
+        var ranges = activeCursorRanges
+        guard let anchor = above ? ranges.first : ranges.last else { return }
+
+        let anchorLine = nsText.lineRange(for: NSRange(location: min(anchor.location, nsText.length), length: 0))
+        let column = anchor.location - anchorLine.location
+
+        let targetLine: NSRange
+        if above {
+            guard anchorLine.location > 0 else { return }
+            targetLine = nsText.lineRange(for: NSRange(location: anchorLine.location - 1, length: 0))
+        } else {
+            let nextStart = NSMaxRange(anchorLine)
+            guard nextStart < nsText.length else { return }
+            targetLine = nsText.lineRange(for: NSRange(location: nextStart, length: 0))
+        }
+
+        let targetText = nsText.substring(with: targetLine)
+        let maxCol = targetText.hasSuffix("\n") ? max(0, targetLine.length - 1) : targetLine.length
+        let newLoc = targetLine.location + min(column, maxCol)
+        let newRange = NSRange(location: newLoc, length: 0)
+
+        guard !ranges.contains(newRange) else { return }
+        ranges.append(newRange)
+        setMultiCursors(ranges)
+        scrollRangeToVisible(newRange)
+    }
+
+    private func applyMultiCursorInsert(_ text: String) {
+        let ranges = activeCursorRanges
+        guard ranges.count > 1 else { return }
+
+        let insertLen = (text as NSString).length
+        undoManager?.beginUndoGrouping()
+        var deltas: [Int] = Array(repeating: 0, count: ranges.count)
+        for idx in ranges.indices.reversed() {
+            let range = ranges[idx]
+            if shouldChangeText(in: range, replacementString: text) {
+                textStorage?.replaceCharacters(in: range, with: text)
+                deltas[idx] = insertLen - range.length
+            }
+        }
+        didChangeText()
+        undoManager?.endUndoGrouping()
+
+        var cumulativeShift = 0
+        var updatedRanges: [NSRange] = []
+        let maxLen = (self.string as NSString).length
+        for idx in ranges.indices {
+            let newCaret = min(maxLen, max(0, ranges[idx].location + cumulativeShift + insertLen))
+            updatedRanges.append(NSRange(location: newCaret, length: 0))
+            cumulativeShift += deltas[idx]
+        }
+        setMultiCursors(updatedRanges)
+    }
+
+    private func applyMultiCursorDeleteBackward() {
+        let ranges = activeCursorRanges
+        guard ranges.count > 1 else { return }
+
+        undoManager?.beginUndoGrouping()
+        var deletedRanges: [NSRange] = []
+        for range in ranges.reversed() {
+            let target: NSRange
+            if range.length > 0 {
+                target = range
+            } else if range.location > 0 {
+                target = NSRange(location: range.location - 1, length: 1)
+            } else {
+                deletedRanges.append(NSRange(location: 0, length: 0))
+                continue
+            }
+            if shouldChangeText(in: target, replacementString: "") {
+                textStorage?.replaceCharacters(in: target, with: "")
+                deletedRanges.append(target)
+            } else {
+                deletedRanges.append(NSRange(location: range.location, length: 0))
+            }
+        }
+        didChangeText()
+        undoManager?.endUndoGrouping()
+
+        let forwardDeleted = Array(deletedRanges.reversed())
+        var cumulativeRemoved = 0
+        var updatedRanges: [NSRange] = []
+        let maxLen = (self.string as NSString).length
+        for target in forwardDeleted {
+            let newCaret = min(maxLen, max(0, target.location - cumulativeRemoved))
+            updatedRanges.append(NSRange(location: newCaret, length: 0))
+            cumulativeRemoved += target.length
+        }
+        setMultiCursors(updatedRanges)
+    }
+
+    private func identifierWordRange(at location: Int, in nsText: NSString) -> NSRange {
+        guard nsText.length > 0 else { return NSRange(location: 0, length: 0) }
+        let idx = min(location, nsText.length - 1)
+        func isIdent(_ ch: unichar) -> Bool {
+            (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch == 95
+        }
+        var start = idx
+        if !isIdent(nsText.character(at: start)) {
+            if start > 0 && isIdent(nsText.character(at: start - 1)) {
+                start -= 1
+            } else {
+                return NSRange(location: location, length: 0)
+            }
+        }
+        var end = start + 1
+        while start > 0 && isIdent(nsText.character(at: start - 1)) { start -= 1 }
+        while end < nsText.length && isIdent(nsText.character(at: end)) { end += 1 }
+        return NSRange(location: start, length: end - start)
+    }
+
+    // MARK: - SourceKit-LSP Quick Help (⌥-Click / ⌃⌘?)
+
+    func requestQuickHelp(at charIndex: Int) {
+        quickHelpTask?.cancel()
+        quickHelpPopover?.close()
+
+        let textSnapshot = self.string
+        let nsText = textSnapshot as NSString
+        guard nsText.length > 0 else { return }
+        let clamped = max(0, min(charIndex, nsText.length - 1))
+        let (lineIdx, colIdx, _, _) = completionContext(at: clamped, in: nsText)
+
+        quickHelpTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let info = await SourceKitLSPService.shared.hover(
+                for: textSnapshot,
+                line: lineIdx,
+                character: colIdx
+            )
+            guard !Task.isCancelled, let info, self.string == textSnapshot else { return }
+            self.showQuickHelpPopover(info, at: clamped)
+        }
+    }
+
+    private func showQuickHelpPopover(_ info: LSPHoverInfo, at charIndex: Int) {
+        guard let layoutManager, let textContainer else { return }
+        let nsText = self.string as NSString
+        let glyphIndex = nsText.length > 0
+            ? layoutManager.glyphIndexForCharacter(at: min(max(0, charIndex), nsText.length - 1))
+            : 0
+        var anchorRect: NSRect
+        if glyphIndex < layoutManager.numberOfGlyphs {
+            anchorRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: textContainer)
+            anchorRect.origin.x += textContainerOrigin.x
+            anchorRect.origin.y += textContainerOrigin.y
+        } else {
+            anchorRect = NSRect(x: textContainerOrigin.x + 8, y: textContainerOrigin.y + 8, width: 8, height: 18)
+        }
+
+        quickHelpPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: QuickHelpPopoverView(info: info))
+        popover.show(relativeTo: anchorRect, of: self, preferredEdge: .maxY)
+        quickHelpPopover = popover
     }
 
     private func showDiagnosticPopover(for list: [SwiftDiagnostic], relativeTo rect: NSRect) {
@@ -1749,5 +2115,54 @@ public final class SwiftSyntaxHighlighter {
                 .font: font
             ], range: r)
         }
+    }
+}
+
+// MARK: - SourceKit-LSP Quick Help Popover
+
+private struct QuickHelpPopoverView: View {
+    let info: LSPHoverInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "questionmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text("Quick Help")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("sourcekit-lsp")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(info.declaration)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+            )
+
+            if !info.documentation.isEmpty {
+                ScrollView {
+                    Text(info.documentation)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 200)
+            }
+        }
+        .padding(14)
+        .frame(width: 400)
     }
 }

@@ -1,5 +1,17 @@
 import Foundation
 
+public struct LSPHoverInfo: Equatable, Sendable {
+    public let declaration: String
+    public let documentation: String
+    public let rawMarkdown: String
+
+    public init(declaration: String, documentation: String, rawMarkdown: String) {
+        self.declaration = declaration
+        self.documentation = documentation
+        self.rawMarkdown = rawMarkdown
+    }
+}
+
 public struct LSPCompletionItem: Identifiable, Equatable, Sendable {
     public enum Kind: String, Sendable {
         case method
@@ -223,6 +235,9 @@ public actor SourceKitLSPService {
                         "completionItem": [
                             "snippetSupport": true
                         ]
+                    ],
+                    "hover": [
+                        "contentFormat": ["markdown", "plaintext"]
                     ]
                 ]
             ]
@@ -310,16 +325,7 @@ public actor SourceKitLSPService {
         }
     }
 
-    /// Requests real Swift completions from `sourcekit-lsp` at the given 0-based line and UTF-16 character column.
-    public func completions(
-        for text: String,
-        line: Int,
-        character: Int,
-        prefix: String = "",
-        maxResults: Int = 14
-    ) async -> [LSPCompletionItem] {
-        guard await ensureStarted() else { return [] }
-
+    private func syncDocument(_ text: String) -> String {
         let uri = documentURL.absoluteString
         documentVersion += 1
         if !isDocumentOpen {
@@ -343,6 +349,108 @@ public actor SourceKitLSPService {
                 ]
             ])
         }
+        return uri
+    }
+
+    /// Requests Quick-Help hover documentation and type signature from `sourcekit-lsp` at the given 0-based line and UTF-16 character column.
+    public func hover(for text: String, line: Int, character: Int) async -> LSPHoverInfo? {
+        guard await ensureStarted() else { return nil }
+        let uri = syncDocument(text)
+
+        let response = await sendRequest(
+            method: "textDocument/hover",
+            params: [
+                "textDocument": ["uri": uri],
+                "position": ["line": max(0, line), "character": max(0, character)]
+            ],
+            timeoutSeconds: 3.0
+        )
+
+        guard let response,
+              let result = response["result"] as? [String: Any],
+              let rawContents = result["contents"] else {
+            return nil
+        }
+
+        let markdown: String
+        if let dict = rawContents as? [String: Any], let value = dict["value"] as? String {
+            markdown = value
+        } else if let str = rawContents as? String {
+            markdown = str
+        } else if let arr = rawContents as? [Any] {
+            markdown = arr.compactMap { item -> String? in
+                if let s = item as? String { return s }
+                if let d = item as? [String: Any], let v = d["value"] as? String { return v }
+                return nil
+            }.joined(separator: "\n\n")
+        } else {
+            return nil
+        }
+
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        return Self.parseHoverMarkdown(trimmed)
+    }
+
+    private static func parseHoverMarkdown(_ markdown: String) -> LSPHoverInfo {
+        var declaration = ""
+        var docLines: [String] = []
+        var inCodeFence = false
+        var capturedFirstFence = false
+        var fenceBuffer: [String] = []
+
+        for line in markdown.components(separatedBy: "\n") {
+            let stripped = line.trimmingCharacters(in: .whitespaces)
+            if stripped.hasPrefix("```") {
+                if !inCodeFence {
+                    inCodeFence = true
+                    fenceBuffer = []
+                } else {
+                    inCodeFence = false
+                    if !capturedFirstFence {
+                        declaration = fenceBuffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                        capturedFirstFence = true
+                    } else {
+                        docLines.append(contentsOf: fenceBuffer)
+                    }
+                }
+                continue
+            }
+
+            if inCodeFence {
+                fenceBuffer.append(line)
+            } else {
+                // Skip horizontal rules used as separators by sourcekit-lsp
+                if stripped == "---" || stripped == "***" { continue }
+                docLines.append(line)
+            }
+        }
+
+        let documentation = docLines
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if declaration.isEmpty {
+            let lines = documentation.components(separatedBy: "\n")
+            declaration = lines.first ?? markdown
+            let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            return LSPHoverInfo(declaration: declaration, documentation: rest, rawMarkdown: markdown)
+        }
+
+        return LSPHoverInfo(declaration: declaration, documentation: documentation, rawMarkdown: markdown)
+    }
+
+    /// Requests real Swift completions from `sourcekit-lsp` at the given 0-based line and UTF-16 character column.
+    public func completions(
+        for text: String,
+        line: Int,
+        character: Int,
+        prefix: String = "",
+        maxResults: Int = 14
+    ) async -> [LSPCompletionItem] {
+        guard await ensureStarted() else { return [] }
+        let uri = syncDocument(text)
 
         let response = await sendRequest(
             method: "textDocument/completion",

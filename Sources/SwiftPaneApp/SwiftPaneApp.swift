@@ -153,6 +153,30 @@ struct SwiftPaneApp: App {
                     postEditorAction(.toggleComment)
                 }
                 .keyboardShortcut("/", modifiers: [.command])
+
+                Divider()
+
+                Button("Add Next Occurrence") {
+                    postEditorAction(.addNextOccurrence)
+                }
+                .keyboardShortcut("e", modifiers: [.command, .option])
+
+                Button("Add Cursor Above") {
+                    postEditorAction(.addCursorAbove)
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+
+                Button("Add Cursor Below") {
+                    postEditorAction(.addCursorBelow)
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+
+                Divider()
+
+                Button("Quick Help") {
+                    postEditorAction(.showQuickHelp)
+                }
+                .keyboardShortcut("/", modifiers: [.control, .command])
             }
         }
     }
