@@ -47,13 +47,13 @@
 ## Features
 
 - **Native Liquid Glass macOS Chrome & 8 Xcode-Style Editor Themes**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral studio backdrops, and **8 curated syntax color themes** (*SwiftPane Default*, *Xcode Civic*, *Xcode Dusk*, *Xcode Midnight*, *Xcode Sunset*, *Xcode Presentation*, *Solarized*, *Dracula*) switchable from the top-bar Palette menu or `⌘K`.
-- **Memory & Concurrency Inspector (`Memory & Threads` tab)**: Designed for Swift learners & debugging — visualizes **Stack vs. Heap** allocations, real hex memory addresses (`0x…`), live **ARC retain counts**, **Copy-on-Write (`Array`) buffer sharing & splitting**, **Thread Swimlane timelines** (`Main Thread` vs. Cooperative Pool workers with `trace(...)` / `await span(...)`), and real OS process memory/thread telemetry (`proc_pidinfo`).
-- **Command Palette (`⌘K`) & Curated Templates**: Floating Liquid Glass quick-switcher for notebooks, actions, appearance modes, and 10 starter templates (including *Struct vs. Class & ARC*, *Copy-on-Write Array*, *Thread Swimlanes*, and *Actor & MainActor Hops*).
+- **Memory & Concurrency Inspector (`Inspector` tab)**: Designed for Swift learners & debugging — visualizes **Stack vs. Heap** allocations, real hex memory addresses (`0x…`), live **ARC retain counts** with automatic **Retain Cycle & Leak Detection**, **Copy-on-Write (`Array`) buffer sharing & splitting**, **Thread Swimlane timelines** (`Main Thread` vs. Cooperative Pool & GCD workers with `trace(...)`, sync `span(...)`, and `await span(...)`), and real OS process memory/thread telemetry (`proc_pidinfo`).
+- **Command Palette (`⌘K`) & Curated Templates**: Floating Liquid Glass quick-switcher for notebooks, actions, appearance modes, and **12 starter templates** (including *Struct vs. Class & ARC*, *ARC Retain Cycle & Leak*, *Copy-on-Write Array*, *GCD Serial vs. Concurrent*, *Thread Swimlanes*, and *Actor & MainActor Hops*).
 - **Dual Swift Execution Engine + Live Typechecking**:
   - **Live SwiftUI Preview (`~0.48s` warm rebuild)**: Interactive `NSHostingView` hot-mounting with **independent Light/Dark preview mode**, **50%–200% zoom**, and **`@2x` Retina PNG Copy & Export**.
   - **Swift Script Runner**: Top-level Swift scripts execute via `xcrun swift` with real-time streaming stdout/stderr, execution timing (`ms`), and instant process termination (`Stop`).
   - **Live Background Diagnostics (`swiftc -typecheck`)**: Detects syntax and type errors as you type before you click Run, rendered inline with line highlights and click-to-inspect popovers.
-- **Pro AppKit Code Editor + `sourcekit-lsp` Autocomplete**: Monospaced SF Mono editor with real **`sourcekit-lsp` code completion** (auto-triggers on `.` and manually via `⌃Space` / `⌥Esc`), Swift 6 syntax highlighting, active line highlight, matching bracket highlighting, smart auto-pairing (`()`, `{}`, `[]`, `""`), `⌘/` single/multi-line comment toggle, native Find & Replace (`⌘F`), `swift format` (`⌘I`), line-number gutter, and **Inline Results Margin** (`⌥⌘I`).
+- **Pro AppKit Code Editor + `sourcekit-lsp` IntelliSense**: Monospaced SF Mono editor with real **`sourcekit-lsp` autocomplete** (`.` / `⌃Space` / `⌥Esc`) and **Quick Help (`⌥`-click / `⌃⌘/`)**, **Multi-Cursor editing** (`⌥⌘E` next occurrence, `⌃⇧↑`/`↓`, `⌃⇧`-click), **pro line-editing shortcuts** (`⌘D` duplicate, `⌥↑`/`↓` move, `⇧⌘K` delete, `⌘]`/`[` indent/outdent, `⌘↩`/`⇧⌘↩` insert line, `⌘L` select line, `⌘/` comment), Swift 6 syntax highlighting, matching brackets, smart auto-pairing, native Find & Replace (`⌘F`), `swift format` (`⌘I`), and **Inline Results Margin** (`⌥⌘I`).
 - **Draggable Split Layout**: Native macOS `HSplitView` and `VSplitView` dividers between Editor, Live Preview, and Console Drawer.
 - **Swift Package Dependencies**: Import local or remote Swift packages right from a script using top-of-file directives:
   - `// package: /path/to/LocalPackage`
@@ -64,7 +64,7 @@
 
 ## Learn Swift with SwiftPane
 
-Interactive, runnable developer guides designed to be explored live inside SwiftPane's **Inspector** tab:
+All **7 interactive, runnable developer lessons** are built directly into SwiftPane (click **Learn Swift** in the sidebar or press **`⇧⌘L`**) with 1-click **"Try in SwiftPane"** — and are also available as Markdown guides:
 
 | Guide | Topics Covered |
 | :--- | :--- |
@@ -109,7 +109,7 @@ swift test
 # Build SwiftPane.app in dist/ (set INSTALL_LOCAL=1 to also copy to ~/Applications)
 INSTALL_LOCAL=1 zsh Scripts/package_app.sh
 
-# Build installable DMG (dist/SwiftPane-1.0.0.dmg)
+# Build installable DMG (dist/SwiftPane-<version>.dmg)
 zsh Scripts/create_dmg.sh
 ```
 
