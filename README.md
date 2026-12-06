@@ -82,7 +82,7 @@
 ```zsh
 brew tap lahiruchathuranga/swiftpane https://github.com/LahiruChathuranga/SwiftPane
 brew trust lahiruchathuranga/swiftpane
-brew install --cask swiftpane
+brew install --cask lahiruchathuranga/swiftpane/swiftpane
 ```
 
 *(Built-in update checker: choose **SwiftPane → Check for Updates…** or press `⌘K` → `Check for Updates`.)*
