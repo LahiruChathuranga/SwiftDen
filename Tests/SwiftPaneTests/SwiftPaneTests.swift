@@ -530,6 +530,30 @@ struct FormatterAndEditorTests {
         editor.updateInlineResults([1: InlineLineResult(line: 1, latestValue: "42", hitCount: 1)], visible: true)
         #expect(editor.resultsMarginView.results[1]?.latestValue == "42")
     }
+
+    @Test("Editor forwards diagnostics to inline text view and gutter")
+    func editorForwardsInlineDiagnostics() {
+        final class DummyDelegate: NSObject, NSTextViewDelegate {}
+        let delegate = DummyDelegate()
+        let editor = EditorContainerNSView(
+            initialText: "let x: Int = \"oops\"\nprint(x)",
+            fontSize: 13.5,
+            isDark: true,
+            delegate: delegate
+        )
+        editor.frame = NSRect(x: 0, y: 0, width: 640, height: 320)
+        editor.layoutSubtreeIfNeeded()
+
+        let diags = [
+            SwiftDiagnostic(line: 1, column: 14, severity: .error, message: "cannot convert value of type 'String' to specified type 'Int'"),
+            SwiftDiagnostic(line: 2, column: 1, severity: .warning, message: "result of call is unused")
+        ]
+        editor.updateDiagnostics(diags)
+
+        #expect(editor.gutterView.diagnostics.count == 2)
+        #expect(editor.textView.diagnostics.count == 2)
+        #expect(editor.textView.diagnostics.first?.severity == .error)
+    }
 }
 
 // MARK: - 9. Live Preview Stdout Capture Tests

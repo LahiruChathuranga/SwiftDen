@@ -231,6 +231,8 @@ final class EditorContainerNSView: NSView {
         guard fontSize != currentFontSize || isDark != currentIsDark else { return }
         currentFontSize = fontSize
         currentIsDark = isDark
+        textView.isDark = isDark
+        textView.editorFontSize = fontSize
         gutterView.isDark = isDark
         gutterView.fontSize = fontSize
         resultsMarginView.isDark = isDark
@@ -242,6 +244,8 @@ final class EditorContainerNSView: NSView {
         guard gutterView.diagnostics != diagnostics else { return }
         gutterView.diagnostics = diagnostics
         gutterView.needsDisplay = true
+        textView.diagnostics = diagnostics
+        textView.needsDisplay = true
     }
 
     func updateInlineResults(_ results: [Int: InlineLineResult], visible: Bool) {
@@ -266,6 +270,9 @@ final class EditorContainerNSView: NSView {
             .font: NSFont.monospacedSystemFont(ofSize: currentFontSize, weight: .regular),
             .foregroundColor: highlighter.baseTextColor(isDark: currentIsDark)
         ]
+        textView.isDark = currentIsDark
+        textView.editorFontSize = currentFontSize
+        textView.needsDisplay = true
         gutterView.isDark = currentIsDark
         gutterView.fontSize = currentFontSize
         gutterView.needsDisplay = true
@@ -292,9 +299,37 @@ final class EditorContainerNSView: NSView {
     }
 }
 
-// MARK: - Smart Indentation NSTextView Subclass
+// MARK: - Smart Indentation & Inline Diagnostics NSTextView Subclass
 
 final class CodeNSTextView: NSTextView {
+    var diagnostics: [SwiftDiagnostic] = [] {
+        didSet {
+            rebuildDiagnosticIndex()
+            needsDisplay = true
+        }
+    }
+    var isDark: Bool = true
+    var editorFontSize: CGFloat = 13.5
+
+    private var diagnosticsByLine: [Int: [SwiftDiagnostic]] = [:]
+    private var inlineBannerHitTargets: [(rect: NSRect, diagnostics: [SwiftDiagnostic])] = []
+    private var diagnosticPopover: NSPopover?
+
+    private func rebuildDiagnosticIndex() {
+        var grouped: [Int: [SwiftDiagnostic]] = [:]
+        for diag in diagnostics {
+            grouped[diag.line, default: []].append(diag)
+        }
+        // Sort errors before warnings on the same line
+        for (line, list) in grouped {
+            grouped[line] = list.sorted { lhs, rhs in
+                if lhs.severity == rhs.severity { return lhs.column < rhs.column }
+                return lhs.severity == .error
+            }
+        }
+        diagnosticsByLine = grouped
+    }
+
     override func insertTab(_ sender: Any?) {
         insertText("    ", replacementRange: selectedRange())
     }
@@ -310,6 +345,251 @@ final class CodeNSTextView: NSTextView {
         let extraIndent = (trimmed.hasSuffix("{") || trimmed.hasSuffix(":")) ? "    " : ""
 
         insertText("\n" + leadingSpaces + extraIndent, replacementRange: sel)
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard !diagnosticsByLine.isEmpty,
+              let layoutManager,
+              let textContainer else { return }
+
+        let nsString = string as NSString
+        guard nsString.length > 0 else { return }
+
+        let origin = textContainerOrigin
+        for (lineNumber, list) in diagnosticsByLine {
+            guard let lineRange = characterRange(forLine: lineNumber, in: nsString),
+                  let lineRect = visualLineRect(for: lineRange, layoutManager: layoutManager, textContainer: textContainer, origin: origin) else {
+                continue
+            }
+            let fullWidthRect = NSRect(x: 0, y: lineRect.minY, width: bounds.width, height: lineRect.height)
+            guard fullWidthRect.intersects(rect) else { continue }
+
+            let isError = list.contains { $0.severity == .error }
+            let wash: NSColor = isError
+                ? NSColor.systemRed.withAlphaComponent(isDark ? 0.16 : 0.11)
+                : NSColor.systemOrange.withAlphaComponent(isDark ? 0.15 : 0.11)
+            wash.setFill()
+            fullWidthRect.fill()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        inlineBannerHitTargets.removeAll()
+        guard !diagnosticsByLine.isEmpty,
+              let layoutManager,
+              let textContainer else { return }
+
+        let nsString = string as NSString
+        guard nsString.length > 0 else { return }
+
+        let origin = textContainerOrigin
+        let badgeFont = NSFont.systemFont(ofSize: max(10.5, editorFontSize - 2.2), weight: .semibold)
+        let msgFont = NSFont.systemFont(ofSize: max(10.5, editorFontSize - 2.2), weight: .medium)
+
+        for (lineNumber, list) in diagnosticsByLine.sorted(by: { $0.key < $1.key }) {
+            guard let primary = list.first,
+                  let lineRange = characterRange(forLine: lineNumber, in: nsString),
+                  let lineRect = visualLineRect(for: lineRange, layoutManager: layoutManager, textContainer: textContainer, origin: origin),
+                  let usedRect = usedLineRect(for: lineRange, layoutManager: layoutManager, origin: origin) else {
+                continue
+            }
+
+            let isError = primary.severity == .error
+            let accent = isError ? NSColor.systemRed : NSColor.systemOrange
+            let pillFill = isError
+                ? (isDark ? NSColor(calibratedRed: 0.42, green: 0.10, blue: 0.12, alpha: 0.92) : NSColor(calibratedRed: 0.99, green: 0.88, blue: 0.88, alpha: 0.96))
+                : (isDark ? NSColor(calibratedRed: 0.42, green: 0.25, blue: 0.06, alpha: 0.92) : NSColor(calibratedRed: 0.99, green: 0.93, blue: 0.84, alpha: 0.96))
+            let textColor = isDark ? NSColor.white.withAlphaComponent(0.95) : (isError ? NSColor(calibratedRed: 0.58, green: 0.08, blue: 0.10, alpha: 1.0) : NSColor(calibratedRed: 0.56, green: 0.30, blue: 0.02, alpha: 1.0))
+
+            let suffix = list.count > 1 ? " (+\(list.count - 1))" : ""
+            let messageText = (primary.message + suffix) as NSString
+            let msgAttrs: [NSAttributedString.Key: Any] = [.font: msgFont, .foregroundColor: textColor]
+            let measuredMsg = messageText.size(withAttributes: msgAttrs)
+
+            let badgeWidth: CGFloat = 15
+            let pillPaddingH: CGFloat = 8
+            let gapAfterCode: CGFloat = 18
+            let trailingMargin: CGFloat = 10
+            let minStartX = usedRect.maxX + gapAfterCode
+            let maxRightX = bounds.width - trailingMargin
+
+            // Position right after the line's code when space allows; otherwise anchor neatly on the right edge
+            let idealPillWidth = badgeWidth + 5 + measuredMsg.width + pillPaddingH * 2
+            let availableAfterCode = maxRightX - minStartX
+            let pillWidth: CGFloat
+            let pillX: CGFloat
+
+            if availableAfterCode >= 110 {
+                pillWidth = min(idealPillWidth, availableAfterCode)
+                pillX = maxRightX - pillWidth
+            } else {
+                let compactMax = max(90, min(260, bounds.width * 0.42))
+                pillWidth = min(idealPillWidth, compactMax)
+                pillX = max(origin.x + 8, maxRightX - pillWidth)
+            }
+
+            let pillHeight = max(17, min(lineRect.height - 1, measuredMsg.height + 5))
+            let pillY = lineRect.minY + (lineRect.height - pillHeight) * 0.5
+            let pillRect = NSRect(x: pillX, y: pillY, width: pillWidth, height: pillHeight)
+            guard pillRect.intersects(dirtyRect) else {
+                inlineBannerHitTargets.append((pillRect, list))
+                continue
+            }
+
+            // Rounded pill fill + crisp border
+            let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 5, yRadius: 5)
+            pillFill.setFill()
+            pillPath.fill()
+            accent.withAlphaComponent(isDark ? 0.55 : 0.45).setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+
+            // Severity badge circle ("!" or "▲")
+            let badgeSize: CGFloat = 12
+            let badgeRect = NSRect(
+                x: pillRect.minX + 6,
+                y: pillRect.midY - badgeSize * 0.5,
+                width: badgeSize,
+                height: badgeSize
+            )
+            accent.setFill()
+            NSBezierPath(ovalIn: badgeRect).fill()
+
+            let symbol = (isError ? "×" : "!") as NSString
+            let symAttrs: [NSAttributedString.Key: Any] = [.font: badgeFont, .foregroundColor: NSColor.white]
+            let symSize = symbol.size(withAttributes: symAttrs)
+            symbol.draw(
+                at: NSPoint(x: badgeRect.midX - symSize.width * 0.5, y: badgeRect.midY - symSize.height * 0.5 - 0.5),
+                withAttributes: symAttrs
+            )
+
+            // Message text (truncated cleanly with ellipsis if narrow)
+            let textRect = NSRect(
+                x: badgeRect.maxX + 5,
+                y: pillRect.midY - measuredMsg.height * 0.5 - 0.5,
+                width: max(10, pillRect.maxX - (badgeRect.maxX + 5) - 7),
+                height: measuredMsg.height + 2
+            )
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            var drawAttrs = msgAttrs
+            drawAttrs[.paragraphStyle] = paragraph
+            messageText.draw(in: textRect, withAttributes: drawAttrs)
+
+            inlineBannerHitTargets.append((pillRect, list))
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let hit = inlineBannerHitTargets.first(where: { $0.rect.contains(point) }) {
+            showDiagnosticPopover(for: hit.diagnostics, relativeTo: hit.rect)
+            return
+        }
+        diagnosticPopover?.close()
+        super.mouseDown(with: event)
+    }
+
+    private func showDiagnosticPopover(for list: [SwiftDiagnostic], relativeTo rect: NSRect) {
+        diagnosticPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: InlineDiagnosticPopoverView(diagnostics: list))
+        popover.show(relativeTo: rect, of: self, preferredEdge: .maxY)
+        diagnosticPopover = popover
+    }
+
+    private func characterRange(forLine targetLine: Int, in nsString: NSString) -> NSRange? {
+        guard targetLine >= 1, nsString.length > 0 else { return nil }
+        var currentLine = 1
+        var index = 0
+        while index < nsString.length {
+            let range = nsString.lineRange(for: NSRange(location: index, length: 0))
+            if currentLine == targetLine {
+                return range
+            }
+            index = NSMaxRange(range)
+            currentLine += 1
+        }
+        // Clamp to last line if compiler reports line past EOF
+        let lastIdx = max(0, nsString.length - 1)
+        return nsString.lineRange(for: NSRange(location: lastIdx, length: 0))
+    }
+
+    private func visualLineRect(
+        for charRange: NSRange,
+        layoutManager: NSLayoutManager,
+        textContainer: NSTextContainer,
+        origin: NSPoint
+    ) -> NSRect? {
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: min(charRange.location, max(0, (string as NSString).length - 1)))
+        guard glyphIndex < layoutManager.numberOfGlyphs else { return nil }
+        var rect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        rect.origin.x += origin.x
+        rect.origin.y += origin.y
+        return rect
+    }
+
+    private func usedLineRect(
+        for charRange: NSRange,
+        layoutManager: NSLayoutManager,
+        origin: NSPoint
+    ) -> NSRect? {
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: min(charRange.location, max(0, (string as NSString).length - 1)))
+        guard glyphIndex < layoutManager.numberOfGlyphs else { return nil }
+        var rect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        rect.origin.x += origin.x
+        rect.origin.y += origin.y
+        return rect
+    }
+}
+
+private struct InlineDiagnosticPopoverView: View {
+    let diagnostics: [SwiftDiagnostic]
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(diagnostics) { diag in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: diag.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(diag.severity == .error ? .red : .orange)
+                        .font(.subheadline)
+                        .padding(.top, 1)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(diag.severity == .error ? "Error" : "Warning") • Line \(diag.line):\(diag.column)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Text(diag.message)
+                            .font(.system(size: 12, weight: .medium))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if diag.id != diagnostics.last?.id {
+                    Divider().opacity(0.25)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    let all = diagnostics.map { "Line \($0.line):\($0.column) [\($0.severity.rawValue)] \($0.message)" }.joined(separator: "\n")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(all, forType: .string)
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption2.weight(.semibold))
+                }
+                .buttonStyle(SurfacePillButtonStyle(isActive: copied, horizontalPadding: 9, verticalPadding: 4))
+            }
+        }
+        .padding(12)
+        .frame(minWidth: 240, maxWidth: 380)
     }
 }
 
