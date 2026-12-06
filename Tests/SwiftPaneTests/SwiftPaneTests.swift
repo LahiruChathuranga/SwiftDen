@@ -446,6 +446,72 @@ struct SwiftExecutionEngineTests {
         #expect(capturedInspection.events.contains { $0.kind == .spanEnd && $0.label == "Async Work" })
     }
 
+    @Test("Runtime inspector detects Person <-> Apartment retain cycle leak and confirms deinit when fixed with weak")
+    func runtimeInspectorDetectsRetainCycleAndWeakFix() async {
+        let engine = SwiftExecutionEngine()
+
+        let leakingCode = """
+        import Foundation
+
+        class Person {
+            let name: String
+            var apartment: Apartment?
+            init(name: String) { self.name = name }
+            deinit { print("\\(name) deinitialized") }
+        }
+
+        class Apartment {
+            let unit: String
+            var tenant: Person?
+            init(unit: String) { self.unit = unit }
+            deinit { print("Apartment \\(unit) deinitialized") }
+        }
+
+        do {
+            let john = Person(name: "John")
+            let unit4A = Apartment(unit: "4A")
+            john.apartment = unit4A
+            unit4A.tenant = john
+        }
+        """
+
+        var leakSnapshot: RuntimeInspectionSnapshot = .empty
+        let leakStatus: Int32 = await withCheckedContinuation { cont in
+            engine.runSwiftScript(
+                code: leakingCode,
+                captureInlineResults: true,
+                onOutput: { _ in },
+                onInspection: { snap in leakSnapshot = snap },
+                onComplete: { status, _, _, _ in cont.resume(returning: status) }
+            )
+        }
+
+        #expect(leakStatus == 0)
+        #expect(leakSnapshot.leaks.count == 2)
+        #expect(leakSnapshot.leaks.allSatisfy { $0.cycleDescription != nil })
+        #expect(leakSnapshot.heapGroups.allSatisfy { $0.lifecycle == .leakedCycle })
+
+        let fixedCode = leakingCode.replacingOccurrences(of: "var tenant: Person?", with: "weak var tenant: Person?")
+        var fixedSnapshot: RuntimeInspectionSnapshot = .empty
+        var fixedConsole = ""
+        let fixedStatus: Int32 = await withCheckedContinuation { cont in
+            engine.runSwiftScript(
+                code: fixedCode,
+                captureInlineResults: true,
+                onOutput: { chunk in fixedConsole += chunk },
+                onInspection: { snap in fixedSnapshot = snap },
+                onComplete: { status, _, _, _ in cont.resume(returning: status) }
+            )
+        }
+
+        #expect(fixedStatus == 0)
+        #expect(fixedConsole.contains("John deinitialized"))
+        #expect(fixedConsole.contains("Apartment 4A deinitialized"))
+        #expect(fixedSnapshot.leaks.isEmpty)
+        #expect(fixedSnapshot.deallocatedAddresses.count == 2)
+        #expect(fixedSnapshot.heapGroups.allSatisfy { $0.lifecycle == .deallocated })
+    }
+
     @Test("Live typecheck detects errors before running and clears when fixed")
     func liveTypecheckDetectsErrorsBeforeRunning() async {
         let engine = SwiftExecutionEngine()

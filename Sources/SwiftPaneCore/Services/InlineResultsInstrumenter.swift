@@ -23,6 +23,8 @@ public enum InlineResultsInstrumenter {
     public static let markerPrefix = "__GP_RES__|"
     public static let memoryMarkerPrefix = "__SP_MEM__|"
     public static let eventMarkerPrefix = "__SP_EVT__|"
+    public static let leakMarkerPrefix = "__SP_LEAK__|"
+    public static let deallocMarkerPrefix = "__SP_DEALLOC__|"
 
     private enum BraceContext {
         case typeBody
@@ -80,6 +82,7 @@ public enum InlineResultsInstrumenter {
             let codeTrimmed = codePart.trimmingCharacters(in: .whitespaces)
 
             let insideTypeDeclaration = (braceStack.last == .typeBody)
+            let isScopedLocal = !braceStack.isEmpty
             updateBraceStack(&braceStack, line: codePart, typeDeclRegex: typeDeclRegex)
 
             guard !insideTypeDeclaration,
@@ -107,7 +110,8 @@ public enum InlineResultsInstrumenter {
                let nameRange = Range(match.range(at: 2), in: codePart) {
                 let varName = String(codePart[nameRange])
                 if varName != "_" {
-                    instrumented.append("\(codePart); __gpEmit(\(lineNumber), \"\(varName)\", \(varName))")
+                    let scopedArg = isScopedLocal ? ", scoped: true" : ""
+                    instrumented.append("\(codePart); __gpEmit(\(lineNumber), \"\(varName)\", \(varName)\(scopedArg))")
                     continue
                 }
             }
@@ -117,12 +121,134 @@ public enum InlineResultsInstrumenter {
 
         let helper = """
 
-        // MARK: - SwiftPane Inline Results, Memory & Concurrency Inspector Helper
+        // MARK: - SwiftPane Inline Results, Memory, Leak & Concurrency Inspector Helper
         import Foundation
         import CoreFoundation
         import Darwin
 
-        private let __spStartTime: Double = CFAbsoluteTimeGetCurrent()
+        private enum __SPRuntime {
+            static let startTime: Double = CFAbsoluteTimeGetCurrent()
+            static let lock = NSLock()
+            nonisolated(unsafe) static var tracked: [__SPWeakTrackedObject] = []
+        }
+
+        private final class __SPWeakTrackedObject {
+            weak var ref: AnyObject?
+            let line: Int
+            let name: String
+            let typeName: String
+            let address: String
+            let isScoped: Bool
+            init(ref: AnyObject, line: Int, name: String, typeName: String, address: String, isScoped: Bool) {
+                self.ref = ref
+                self.line = line
+                self.name = name
+                self.typeName = typeName
+                self.address = address
+                self.isScoped = isScoped
+            }
+        }
+
+        private func __spUnwrapOptional(_ value: Any) -> Any? {
+            let m = Mirror(reflecting: value)
+            if m.displayStyle == .optional {
+                return m.children.first?.value
+            }
+            return value
+        }
+
+        private func __spDirectObjectEdges(from obj: AnyObject, knownAddresses: Set<String>) -> [(field: String, targetAddr: String)] {
+            var edges: [(String, String)] = []
+            let mirror = Mirror(reflecting: obj)
+            for child in mirror.children {
+                let fieldName = child.label ?? "field"
+                guard let unwrapped = __spUnwrapOptional(child.value) else { continue }
+                let cm = Mirror(reflecting: unwrapped)
+                if cm.displayStyle == .class {
+                    let target = unwrapped as AnyObject
+                    let addr = String(describing: Unmanaged.passUnretained(target).toOpaque())
+                    if knownAddresses.contains(addr) {
+                        edges.append((fieldName, addr))
+                    }
+                }
+            }
+            return edges
+        }
+
+        private func __spFinalizeLeaks() {
+            __SPRuntime.lock.lock()
+            let tracked = __SPRuntime.tracked
+            __SPRuntime.lock.unlock()
+            guard !tracked.isEmpty else { return }
+
+            // Deduplicate by address (keep first declaration metadata)
+            var byAddr: [String: __SPWeakTrackedObject] = [:]
+            var order: [String] = []
+            for item in tracked {
+                if byAddr[item.address] == nil {
+                    byAddr[item.address] = item
+                    order.append(item.address)
+                }
+            }
+
+            // Build strong reference graph among still-alive objects
+            var aliveByAddr: [String: AnyObject] = [:]
+            for addr in order {
+                if let item = byAddr[addr], let live = item.ref {
+                    aliveByAddr[addr] = live
+                } else {
+                    Swift.print("\(deallocMarkerPrefix)\\(addr)")
+                }
+            }
+
+            let aliveAddrs = Set(aliveByAddr.keys)
+            var adj: [String: [(field: String, targetAddr: String)]] = [:]
+            for (addr, obj) in aliveByAddr {
+                adj[addr] = __spDirectObjectEdges(from: obj, knownAddresses: aliveAddrs)
+            }
+
+            // Detect cycles via DFS from each alive object
+            func findCyclePath(start: String) -> String? {
+                var visited = Set<String>()
+                var path: [(addr: String, edge: String)] = []
+                func dfs(_ curr: String) -> Bool {
+                    for (field, next) in adj[curr] ?? [] {
+                        if next == start {
+                            path.append((curr, field))
+                            return true
+                        }
+                        if !visited.contains(next) {
+                            visited.insert(next)
+                            path.append((curr, field))
+                            if dfs(next) { return true }
+                            path.removeLast()
+                        }
+                    }
+                    return false
+                }
+                if dfs(start) {
+                    var segments: [String] = []
+                    for step in path {
+                        let label = byAddr[step.addr].map { "\\($0.name):\\($0.typeName)" } ?? step.addr
+                        segments.append("\\(label).\\(step.edge)")
+                    }
+                    let startLabel = byAddr[start].map { "\\($0.name):\\($0.typeName)" } ?? start
+                    segments.append(startLabel)
+                    return segments.joined(separator: " → ")
+                }
+                return nil
+            }
+
+            for addr in order {
+                guard let item = byAddr[addr], let live = aliveByAddr[addr] else { continue }
+                let cycle = findCyclePath(start: addr)
+                if cycle != nil || item.isScoped {
+                    let rc = max(1, Int(CFGetRetainCount(live)) - 2)
+                    let desc = __spSanitize(cycle ?? "", maxLen: 96)
+                    Swift.print("\(leakMarkerPrefix)\\(addr)|\\(item.name)|\\(item.typeName)|\\(item.line)|\\(rc)|\\(desc)")
+                }
+            }
+        }
 
         private protocol __SPCowBufferAddressable {
             var __spCowBufferHex: String? { get }
@@ -138,7 +264,7 @@ public enum InlineResultsInstrumenter {
         }
 
         private func __spElapsedMs() -> String {
-            let ms = max(0.0, (CFAbsoluteTimeGetCurrent() - __spStartTime) * 1000.0)
+            let ms = max(0.0, (CFAbsoluteTimeGetCurrent() - __SPRuntime.startTime) * 1000.0)
             return String(format: "%.2f", ms)
         }
 
@@ -155,7 +281,7 @@ public enum InlineResultsInstrumenter {
             return single.count > maxLen ? String(single.prefix(maxLen - 1)) + "…" : single
         }
 
-        func __gpEmit<T>(_ __line: Int, _ __name: String, _ __val: T) {
+        func __gpEmit<T>(_ __line: Int, _ __name: String, _ __val: T, scoped: Bool = false) {
             let __short = __spSanitize(String(describing: __val))
             Swift.print("\(markerPrefix)\\(__line)|\\(__short)")
 
@@ -177,6 +303,16 @@ public enum InlineResultsInstrumenter {
                 let __rawRC = Int(CFGetRetainCount(__obj))
                 // Subtract temporary references held by this helper's parameter + __obj
                 __rc = String(max(1, __rawRC - 2))
+                __SPRuntime.lock.lock()
+                __SPRuntime.tracked.append(__SPWeakTrackedObject(
+                    ref: __obj,
+                    line: __line,
+                    name: __name,
+                    typeName: __type,
+                    address: __addr,
+                    isScoped: scoped
+                ))
+                __SPRuntime.lock.unlock()
             } else if let __cow = __val as? __SPCowBufferAddressable, let __hex = __cow.__spCowBufferHex {
                 __storage = "cow"
                 __addr = __hex
@@ -208,16 +344,18 @@ public enum InlineResultsInstrumenter {
             let cleanLabel = __spSanitize(label, maxLen: 40)
             let startT = __spThreadMeta()
             let t0 = CFAbsoluteTimeGetCurrent()
-            let startMs = String(format: "%.2f", max(0.0, (t0 - __spStartTime) * 1000.0))
+            let startMs = String(format: "%.2f", max(0.0, (t0 - __SPRuntime.startTime) * 1000.0))
             Swift.print("\(eventMarkerPrefix)\\(line)|spanStart|\\(cleanLabel)|\\(startT.id)|\\(startT.isMain)|\\(startMs)|")
             let result = try await body()
             let endT = __spThreadMeta()
             let t1 = CFAbsoluteTimeGetCurrent()
-            let endMs = String(format: "%.2f", max(0.0, (t1 - __spStartTime) * 1000.0))
+            let endMs = String(format: "%.2f", max(0.0, (t1 - __SPRuntime.startTime) * 1000.0))
             let durMs = String(format: "%.2f", max(0.01, (t1 - t0) * 1000.0))
             Swift.print("\(eventMarkerPrefix)\\(line)|spanEnd|\\(cleanLabel)|\\(endT.id)|\\(endT.isMain)|\\(endMs)|\\(durMs)")
             return result
         }
+
+        __spFinalizeLeaks()
         """
 
         return instrumented.joined(separator: "\n") + "\n" + helper
@@ -241,6 +379,8 @@ public enum InlineResultsInstrumenter {
         var results: [Int: InlineLineResult] = [:]
         var variables: [MemoryVariableSnapshot] = []
         var events: [ThreadTraceEvent] = []
+        var leaks: [MemoryLeakReport] = []
+        var deallocatedAddresses: Set<String> = []
         var workerNumberByThreadID: [String: Int] = [:]
         var nextWorkerNumber = 1
 
@@ -341,6 +481,32 @@ public enum InlineResultsInstrumenter {
                 }
             }
 
+            if line.hasPrefix(leakMarkerPrefix) {
+                let parts = line.dropFirst(leakMarkerPrefix.count).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                if parts.count >= 6, let lineNum = Int(parts[3]), let rc = Int(parts[4]) {
+                    let cycle = parts[5].isEmpty ? nil : parts[5]
+                    leaks.append(
+                        MemoryLeakReport(
+                            address: parts[0],
+                            name: parts[1],
+                            typeName: parts[2],
+                            line: lineNum,
+                            finalRetainCount: rc,
+                            cycleDescription: cycle
+                        )
+                    )
+                    continue
+                }
+            }
+
+            if line.hasPrefix(deallocMarkerPrefix) {
+                let addr = String(line.dropFirst(deallocMarkerPrefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !addr.isEmpty {
+                    deallocatedAddresses.insert(addr)
+                    continue
+                }
+            }
+
             cleanLines.append(line)
         }
 
@@ -350,6 +516,8 @@ public enum InlineResultsInstrumenter {
             variables: variables,
             events: events,
             telemetry: telemetry,
+            leaks: leaks,
+            deallocatedAddresses: deallocatedAddresses,
             totalDurationMs: effectiveTotalMs
         )
         return (cleanLines.joined(separator: "\n"), results, inspection)

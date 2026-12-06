@@ -14,6 +14,9 @@ struct RuntimeInspectorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     telemetryHeader
+                    if !snapshot.leaks.isEmpty {
+                        leakAlertBanner
+                    }
                     memoryMapSection
                     threadSwimlanesSection
                 }
@@ -108,6 +111,82 @@ struct RuntimeInspectorView: View {
                     .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
             }
         }
+    }
+
+    // MARK: - 1b. Memory Leak & Retain Cycle Alert Banner
+
+    private var leakAlertBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.red)
+                Text("MEMORY LEAK DETECTED (\(snapshot.leaks.count) OBJECT\(snapshot.leaks.count == 1 ? "" : "S"))")
+                    .font(.caption.weight(.heavy))
+                    .tracking(0.6)
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                Spacer()
+                Text("deinit never ran")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.red.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+
+            ForEach(snapshot.leaks) { leak in
+                Button {
+                    store.jumpToLineRequest = leak.line
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("L\(leak.line)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.red.opacity(0.85), in: .rect(cornerRadius: 4))
+
+                            Text("\(leak.name): \(leak.typeName)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            Text("RC: \(leak.finalRetainCount)")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.red)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+
+                        if let cycle = leak.cycleDescription {
+                            Text("Strong cycle: \(cycle)")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.red.opacity(0.92))
+                                .multilineTextAlignment(.leading)
+                        } else {
+                            Text("Scoped object stayed alive after its scope exited — check for a strong reference cycle (`weak` / `unowned`).")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.08), in: .rect(cornerRadius: 9))
+                    .contentShape(.rect(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(Color.red.opacity(0.10), in: .rect(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(Color.red.opacity(0.38), lineWidth: 1)
+        )
     }
 
     private func metricTile(title: String, value: String, icon: String, tint: Color) -> some View {
@@ -310,12 +389,14 @@ struct RuntimeInspectorView: View {
 
     private func heapGroupCard(_ group: HeapObjectGroup) -> some View {
         let isCow = group.storage == .cowBuffer
-        let accent: Color = isCow ? .teal : .orange
+        let isLeaked = (group.lifecycle == .leakedCycle || group.lifecycle == .leakedAlive)
+        let isDeallocated = (group.lifecycle == .deallocated)
+        let accent: Color = isLeaked ? .red : (isDeallocated ? .green : (isCow ? .teal : .orange))
         let refCount = group.referencingVariables.count
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: isCow ? "doc.on.doc" : "cube.transparent")
+                Image(systemName: isLeaked ? "exclamationmark.octagon.fill" : (isDeallocated ? "checkmark.circle.fill" : (isCow ? "doc.on.doc" : "cube.transparent")))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(accent)
                 Text(group.typeName)
@@ -323,10 +404,30 @@ struct RuntimeInspectorView: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
 
-                if let rc = group.retainCount {
+                if isLeaked {
+                    Text(group.lifecycle == .leakedCycle ? "LEAK • CYCLE" : "LEAKED")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.red.opacity(0.90), in: .capsule)
+                } else if isDeallocated {
+                    Text("Deallocated")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.green.opacity(0.16), in: .capsule)
+                } else if let rc = group.retainCount {
                     Text("ARC RC: \(rc)")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(rc > 1 ? .orange : .green)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background((rc > 1 ? Color.orange : Color.green).opacity(0.16), in: .capsule)
@@ -334,6 +435,8 @@ struct RuntimeInspectorView: View {
                     Text(refCount > 1 ? "CoW Shared ×\(refCount)" : "Unique Buffer")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(accent)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(accent.opacity(0.16), in: .capsule)
@@ -359,7 +462,15 @@ struct RuntimeInspectorView: View {
                 }
             }
 
-            if refCount > 1 {
+            if let cycle = group.cycleDescription {
+                Text("Cycle: \(cycle)")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.red)
+            } else if isDeallocated {
+                Text("Released cleanly (deinit ran when scope exited).")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            } else if refCount > 1 {
                 Text(isCow
                      ? "Copy-on-Write: variables share this buffer until one mutates."
                      : "Shared reference: mutating via any variable updates this same heap instance.")
@@ -369,10 +480,10 @@ struct RuntimeInspectorView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(accent.opacity(0.07), in: .rect(cornerRadius: 11))
+        .background(accent.opacity(isLeaked ? 0.11 : 0.07), in: .rect(cornerRadius: 11))
         .overlay(
             RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(accent.opacity(0.28), lineWidth: 1)
+                .strokeBorder(accent.opacity(isLeaked ? 0.45 : 0.28), lineWidth: 1)
         )
     }
 

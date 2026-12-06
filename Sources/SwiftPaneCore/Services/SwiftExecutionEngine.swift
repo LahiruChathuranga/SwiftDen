@@ -53,6 +53,8 @@ private func isInternalMarkerLine(_ line: String) -> Bool {
     line.hasPrefix(InlineResultsInstrumenter.markerPrefix)
         || line.hasPrefix(InlineResultsInstrumenter.memoryMarkerPrefix)
         || line.hasPrefix(InlineResultsInstrumenter.eventMarkerPrefix)
+        || line.hasPrefix(InlineResultsInstrumenter.leakMarkerPrefix)
+        || line.hasPrefix(InlineResultsInstrumenter.deallocMarkerPrefix)
 }
 
 @MainActor

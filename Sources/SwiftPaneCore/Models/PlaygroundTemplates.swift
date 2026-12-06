@@ -29,6 +29,48 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
 
     public static let all: [PlaygroundTemplate] = [
         PlaygroundTemplate(
+            id: "memory-retain-cycle-lab",
+            title: "Memory: Retain Cycle & Leak Lab",
+            subtitle: "See ARC leak detection catch a strong cycle — then fix with weak",
+            tag: "Memory",
+            icon: "exclamationmark.triangle",
+            mode: .script,
+            code: """
+            import Foundation
+
+            class Person {
+                let name: String
+                var apartment: Apartment?
+                init(name: String) {
+                    self.name = name
+                    print("\\(name) initialized")
+                }
+                deinit {
+                    print("\\(name) deinitialized")
+                }
+            }
+
+            class Apartment {
+                let unit: String
+                var tenant: Person? // Change to `weak var tenant: Person?` to fix the leak!
+                init(unit: String) {
+                    self.unit = unit
+                    print("Apartment \\(unit) initialized")
+                }
+                deinit {
+                    print("Apartment \\(unit) deinitialized")
+                }
+            }
+
+            do {
+                let john = Person(name: "John")
+                let unit4A = Apartment(unit: "4A")
+                john.apartment = unit4A
+                unit4A.tenant = john
+            }
+            """
+        ),
+        PlaygroundTemplate(
             id: "memory-arc-lab",
             title: "Memory: Struct vs. Class & ARC",
             subtitle: "See Stack value copies vs. shared Heap pointers & retain counts",

@@ -110,12 +110,48 @@ public struct ProcessTelemetrySample: Identifiable, Equatable, Sendable {
     }
 }
 
+public enum HeapLifecycleState: String, Codable, Sendable, Hashable {
+    case aliveInRootScope = "alive"
+    case deallocated = "deallocated"
+    case leakedCycle = "leaked_cycle"
+    case leakedAlive = "leaked_alive"
+}
+
+public struct MemoryLeakReport: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let address: String
+    public let name: String
+    public let typeName: String
+    public let line: Int
+    public let finalRetainCount: Int
+    public let cycleDescription: String?
+
+    public init(
+        address: String,
+        name: String,
+        typeName: String,
+        line: Int,
+        finalRetainCount: Int,
+        cycleDescription: String?
+    ) {
+        self.id = "\(address)-\(line)"
+        self.address = address
+        self.name = name
+        self.typeName = typeName
+        self.line = line
+        self.finalRetainCount = finalRetainCount
+        self.cycleDescription = cycleDescription
+    }
+}
+
 public struct HeapObjectGroup: Identifiable, Equatable, Sendable {
     public let address: String
     public let typeName: String
     public let storage: MemoryStorageKind
     public let retainCount: Int?
     public let referencingVariables: [MemoryVariableSnapshot]
+    public let lifecycle: HeapLifecycleState
+    public let cycleDescription: String?
 
     public var id: String { address }
 }
@@ -124,12 +160,16 @@ public struct RuntimeInspectionSnapshot: Equatable, Sendable {
     public let variables: [MemoryVariableSnapshot]
     public let events: [ThreadTraceEvent]
     public let telemetry: [ProcessTelemetrySample]
+    public let leaks: [MemoryLeakReport]
+    public let deallocatedAddresses: Set<String>
     public let totalDurationMs: Double
 
     public static let empty = RuntimeInspectionSnapshot(
         variables: [],
         events: [],
         telemetry: [],
+        leaks: [],
+        deallocatedAddresses: [],
         totalDurationMs: 0
     )
 
@@ -137,11 +177,15 @@ public struct RuntimeInspectionSnapshot: Equatable, Sendable {
         variables: [MemoryVariableSnapshot],
         events: [ThreadTraceEvent],
         telemetry: [ProcessTelemetrySample],
+        leaks: [MemoryLeakReport] = [],
+        deallocatedAddresses: Set<String> = [],
         totalDurationMs: Double
     ) {
         self.variables = variables
         self.events = events
         self.telemetry = telemetry
+        self.leaks = leaks
+        self.deallocatedAddresses = deallocatedAddresses
         self.totalDurationMs = totalDurationMs
     }
 
@@ -195,14 +239,29 @@ public struct RuntimeInspectionSnapshot: Equatable, Sendable {
             }
             grouped[addr, default: []].append(v)
         }
+        let leakByAddr = Dictionary(leaks.map { ($0.address, $0) }, uniquingKeysWith: { first, _ in first })
         return order.compactMap { addr in
             guard let list = grouped[addr], let last = list.last else { return nil }
+            let lifecycle: HeapLifecycleState
+            let cycleDesc: String?
+            if let leak = leakByAddr[addr] {
+                lifecycle = leak.cycleDescription != nil ? .leakedCycle : .leakedAlive
+                cycleDesc = leak.cycleDescription
+            } else if deallocatedAddresses.contains(addr) {
+                lifecycle = .deallocated
+                cycleDesc = nil
+            } else {
+                lifecycle = .aliveInRootScope
+                cycleDesc = nil
+            }
             return HeapObjectGroup(
                 address: addr,
                 typeName: last.typeName,
                 storage: last.storage,
-                retainCount: list.compactMap(\.retainCount).max(),
-                referencingVariables: list
+                retainCount: leakByAddr[addr]?.finalRetainCount ?? list.compactMap(\.retainCount).max(),
+                referencingVariables: list,
+                lifecycle: lifecycle,
+                cycleDescription: cycleDesc
             )
         }
     }
