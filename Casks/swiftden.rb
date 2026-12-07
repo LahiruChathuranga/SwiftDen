@@ -1,6 +1,6 @@
 cask "swiftden" do
-  version "1.6.4"
-  sha256 "68794ac2ef78eec74ceb77250376c280bf03ad7bb7686f96ac745cb967feb945"
+  version "1.7.0"
+  sha256 "3b280cfb5bd709ab488e394f2cac60611092e1e0914987b75d30f3ff38297352"
 
   url "https://github.com/LahiruChathuranga/SwiftDen/releases/download/v#{version}/SwiftDen-#{version}.dmg"
   name "SwiftDen"
