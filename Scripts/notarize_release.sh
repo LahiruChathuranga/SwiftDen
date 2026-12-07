@@ -13,11 +13,11 @@ set -euo pipefail
 #          --password "xxxx-xxxx-xxxx-xxxx"
 #
 # Then run:
-#   VERSION=1.7.0 NOTARIZE_PROFILE="SwiftDenNotary" zsh Scripts/notarize_release.sh
+#   VERSION=1.7.1 NOTARIZE_PROFILE="SwiftDenNotary" zsh Scripts/notarize_release.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-VERSION="${VERSION:-1.7.0}"
+VERSION="${VERSION:-1.7.1}"
 NOTARIZE_PROFILE="${NOTARIZE_PROFILE:-SwiftDenNotary}"
 
 # Auto-detect Developer ID Application identity unless explicitly provided

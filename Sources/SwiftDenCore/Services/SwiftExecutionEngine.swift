@@ -569,6 +569,8 @@ public final class SwiftExecutionEngine {
 
         // Continuously drain pipes to EOF via DispatchGroup so compiler diagnostics are never dropped
         let outputAccumulator = LockedStringBuffer()
+        let stdoutDecoder = UTF8StreamDecoder()
+        let stderrDecoder = UTF8StreamDecoder()
         let ioGroup = DispatchGroup()
         ioGroup.enter()
         ioGroup.enter()
@@ -576,22 +578,28 @@ public final class SwiftExecutionEngine {
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
+                let tail = stdoutDecoder.flush()
+                if !tail.isEmpty { outputAccumulator.append(tail) }
                 handle.readabilityHandler = nil
                 ioGroup.leave()
                 return
             }
-            if let chunk = String(data: data, encoding: .utf8) {
+            let chunk = stdoutDecoder.decode(data)
+            if !chunk.isEmpty {
                 outputAccumulator.append(chunk)
             }
         }
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
+                let tail = stderrDecoder.flush()
+                if !tail.isEmpty { outputAccumulator.append(tail) }
                 handle.readabilityHandler = nil
                 ioGroup.leave()
                 return
             }
-            if let chunk = String(data: data, encoding: .utf8) {
+            let chunk = stderrDecoder.decode(data)
+            if !chunk.isEmpty {
                 outputAccumulator.append(chunk)
             }
         }
