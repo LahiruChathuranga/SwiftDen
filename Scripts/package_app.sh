@@ -16,7 +16,9 @@ cd "$PROJECT_DIR"
 echo "==> Building Release binary for ${APP_NAME} v${VERSION}..."
 swift build -c release
 
-BIN_PATH="$(swift build -c release --show-bin-path)/${APP_NAME}"
+BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_PATH="${BIN_DIR}/${APP_NAME}"
+PROBE_PATH="${BIN_DIR}/SwiftDenPreviewProbe"
 
 echo "==> Assembling ${APP_NAME}.app bundle..."
 mkdir -p "$DIST_DIR"
@@ -26,6 +28,10 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
+if [[ -x "$PROBE_PATH" ]]; then
+    cp "$PROBE_PATH" "$APP_BUNDLE/Contents/MacOS/SwiftDenPreviewProbe"
+    chmod +x "$APP_BUNDLE/Contents/MacOS/SwiftDenPreviewProbe"
+fi
 
 # Generate macOS Squircle Liquid Glass App Icon (.icns) from Resources/AppIconSource.png
 ICON_SOURCE="$PROJECT_DIR/Resources/AppIconSource.png"

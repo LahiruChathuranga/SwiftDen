@@ -8,7 +8,8 @@ let package = Package(
     ],
     products: [
         .library(name: "SwiftDenCore", targets: ["SwiftDenCore"]),
-        .executable(name: "SwiftDen", targets: ["SwiftDen"])
+        .executable(name: "SwiftDen", targets: ["SwiftDen"]),
+        .executable(name: "SwiftDenPreviewProbe", targets: ["SwiftDenPreviewProbe"])
     ],
     targets: [
         .target(
@@ -19,6 +20,10 @@ let package = Package(
             name: "SwiftDen",
             dependencies: ["SwiftDenCore"],
             path: "Sources/SwiftDenApp"
+        ),
+        .executableTarget(
+            name: "SwiftDenPreviewProbe",
+            path: "Sources/SwiftDenPreviewProbe"
         ),
         .testTarget(
             name: "SwiftDenTests",

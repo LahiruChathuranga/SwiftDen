@@ -1224,4 +1224,39 @@ struct LegacyMigrationAndShutdownTests {
         let traversal = URL(string: "https://github.com/LahiruChathuranga/SwiftDen/../../attacker/repo/releases")!
         #expect(UpdateCheckerService.isTrustedReleaseURL(traversal) == false)
     }
+
+    @Test("Isolated SwiftDenPreviewProbe catches fatalError in SwiftUI View without crashing host process")
+    func previewProbeIsolatesCrashingSwiftUIView() async {
+        // Ensure the probe binary is located next to the build products
+        #expect(SwiftExecutionEngine.locatePreviewProbeBinary() != nil)
+
+        let engine = SwiftExecutionEngine()
+        let crashingCode = """
+        import SwiftUI
+
+        struct PlaygroundView: View {
+            var body: some View {
+                let items: [Int] = []
+                let _ = items[99] // intentional runtime bounds trap
+                return Text("Should never render")
+            }
+        }
+        """
+
+        let (view, log) = await withCheckedContinuation { (continuation: CheckedContinuation<(NSView?, String), Never>) in
+            var capturedLog = ""
+            engine.compileSwiftUIPreview(
+                code: crashingCode,
+                onLog: { chunk in
+                    capturedLog += chunk
+                },
+                onResult: { view, _, _ in
+                    continuation.resume(returning: (view, capturedLog))
+                }
+            )
+        }
+
+        #expect(view == nil)
+        #expect(log.contains("Preview crashed safely in isolated probe"))
+    }
 }

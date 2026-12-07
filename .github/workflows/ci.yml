@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (macOS 26)
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print toolchain info
+        run: |
+          sw_vers
+          swift --version
+
+      - name: Validate shell scripts and Homebrew cask
+        run: |
+          zsh -n Scripts/package_app.sh Scripts/create_dmg.sh Scripts/notarize_release.sh
+          ruby -c Casks/swiftden.rb
+
+      - name: Build (strict warnings-as-errors)
+        run: swift build -Xswiftc -warnings-as-errors
+
+      - name: Run test suite
+        run: swift test

@@ -616,6 +616,18 @@ public final class SwiftExecutionEngine {
 
                 try? FileManager.default.removeItem(at: srcURL)
 
+                // Out-of-process crash-isolation probe: validate that instantiating and laying out
+                // the compiled SwiftUI view does not trigger a runtime crash (fatalError, nil!, etc.)
+                // before dlopen()ing it into the host SwiftDen process.
+                var probeFailure: String? = nil
+                if status == 0, let probeURL = Self.locatePreviewProbeBinary() {
+                    probeFailure = Self.runPreviewCrashProbe(
+                        probeURL: probeURL,
+                        dylibURL: dylibURL,
+                        entrySymbol: entrySymbol
+                    )
+                }
+
                 Task { @MainActor in
                     guard let self, self.runGeneration == generation else {
                         try? FileManager.default.removeItem(at: dylibURL)
@@ -630,6 +642,13 @@ public final class SwiftExecutionEngine {
                     }
 
                     guard status == 0 else {
+                        onResult(nil, elapsedMs, diags)
+                        return
+                    }
+
+                    if let probeFailure {
+                        try? FileManager.default.removeItem(at: dylibURL)
+                        onLog("⚠️ Preview crashed safely in isolated probe (SwiftDen kept alive):\n\(probeFailure)\n")
                         onResult(nil, elapsedMs, diags)
                         return
                     }
@@ -684,6 +703,109 @@ public final class SwiftExecutionEngine {
             onLog("Failed to invoke swiftc: \(error.localizedDescription)\n")
             onResult(nil, 0, [])
         }
+    }
+
+    // MARK: - Out-of-Process Preview Crash Probe
+
+    public nonisolated static func locatePreviewProbeBinary() -> URL? {
+        let fm = FileManager.default
+        var candidates: [URL] = []
+
+        if let mainExecDir = Bundle.main.executableURL?.deletingLastPathComponent() {
+            candidates.append(mainExecDir.appendingPathComponent("SwiftDenPreviewProbe"))
+        }
+        let bundleParent = Bundle(for: SwiftExecutionEngine.self).bundleURL.deletingLastPathComponent()
+        candidates.append(bundleParent.appendingPathComponent("SwiftDenPreviewProbe"))
+        candidates.append(bundleParent.deletingLastPathComponent().appendingPathComponent("SwiftDenPreviewProbe"))
+
+        for url in candidates where fm.isExecutableFile(atPath: url.path) {
+            return url
+        }
+        return nil
+    }
+
+    private nonisolated static func runPreviewCrashProbe(
+        probeURL: URL,
+        dylibURL: URL,
+        entrySymbol: String,
+        timeoutSeconds: Double = 3.5
+    ) -> String? {
+        let probe = Process()
+        probe.executableURL = probeURL
+        probe.arguments = [dylibURL.path, entrySymbol]
+        probe.standardOutput = FileHandle.nullDevice
+
+        let errPipe = Pipe()
+        probe.standardError = errPipe
+
+        let errBuffer = LockedStringBuffer()
+        let errDecoder = UTF8StreamDecoder()
+        let doneSemaphore = DispatchSemaphore(value: 0)
+
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                let tail = errDecoder.flush()
+                if !tail.isEmpty { errBuffer.append(tail) }
+                handle.readabilityHandler = nil
+                return
+            }
+            let chunk = errDecoder.decode(data)
+            if !chunk.isEmpty { errBuffer.append(chunk) }
+        }
+
+        probe.terminationHandler = { _ in
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            doneSemaphore.signal()
+        }
+
+        do {
+            try probe.run()
+            try? errPipe.fileHandleForWriting.close()
+        } catch {
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            // If probe itself cannot be launched, don't block live preview
+            return nil
+        }
+
+        let waitResult = doneSemaphore.wait(timeout: .now() + timeoutSeconds)
+        if waitResult == .timedOut {
+            if probe.isRunning {
+                probe.terminate()
+                usleep(50_000)
+                if probe.isRunning {
+                    _ = kill(probe.processIdentifier, SIGKILL)
+                }
+            }
+            return "Preview layout timed out after \(String(format: "%.1f", timeoutSeconds))s (possible infinite loop in View body)."
+        }
+
+        let remaining = errPipe.fileHandleForReading.readDataToEndOfFile()
+        if !remaining.isEmpty {
+            let chunk = errDecoder.decode(remaining) + errDecoder.flush()
+            if !chunk.isEmpty { errBuffer.append(chunk) }
+        }
+
+        if probe.terminationReason == .exit && probe.terminationStatus == 0 {
+            return nil
+        }
+
+        let stderrText = errBuffer.snapshot().trimmingCharacters(in: .whitespacesAndNewlines)
+        if probe.terminationReason == .uncaughtSignal {
+            let sig = probe.terminationStatus
+            let sigName: String
+            switch sig {
+            case SIGTRAP: sigName = "SIGTRAP (fatalError / force-unwrap / bounds trap)"
+            case SIGILL:  sigName = "SIGILL (illegal instruction / Swift runtime trap)"
+            case SIGABRT: sigName = "SIGABRT (abort / assertion failure)"
+            case SIGSEGV: sigName = "SIGSEGV (invalid memory access)"
+            case SIGBUS:  sigName = "SIGBUS (bus error)"
+            default:      sigName = "signal \(sig)"
+            }
+            return stderrText.isEmpty ? "Runtime crash: \(sigName)" : "\(sigName)\n\(stderrText)"
+        }
+
+        return stderrText.isEmpty ? "Probe exited with status \(probe.terminationStatus)." : stderrText
     }
 
     // MARK: - Diagnostic Parser
