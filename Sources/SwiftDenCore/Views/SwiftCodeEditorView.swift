@@ -1219,6 +1219,7 @@ final class CodeNSTextView: NSTextView {
             let caretColor = insertionPointColor ?? .labelColor
             for (idx, range) in multiCursorRanges.enumerated() {
                 if idx == 0 { continue } // Primary range is drawn by NSTextView itself
+                guard range.location >= 0 && NSMaxRange(range) <= nsString.length else { continue }
                 if range.length > 0 {
                     let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
                     var selRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
@@ -1570,8 +1571,18 @@ final class CodeNSTextView: NSTextView {
         scrollRangeToVisible(newRange)
     }
 
+    override func didChangeText() {
+        // Clear any stale multi-cursor ranges after undo/redo/paste/cut or other single-cursor edits.
+        // Multi-cursor helpers re-establish updated ranges immediately after calling didChangeText().
+        if !multiCursorRanges.isEmpty {
+            multiCursorRanges.removeAll()
+        }
+        super.didChangeText()
+    }
+
     private func applyMultiCursorInsert(_ text: String) {
-        let ranges = activeCursorRanges
+        let initialLength = (self.string as NSString).length
+        let ranges = activeCursorRanges.filter { $0.location >= 0 && NSMaxRange($0) <= initialLength }
         guard ranges.count > 1 else { return }
 
         let insertLen = (text as NSString).length
@@ -1579,6 +1590,8 @@ final class CodeNSTextView: NSTextView {
         var deltas: [Int] = Array(repeating: 0, count: ranges.count)
         for idx in ranges.indices.reversed() {
             let range = ranges[idx]
+            let currentLen = (self.string as NSString).length
+            guard range.location >= 0 && NSMaxRange(range) <= currentLen else { continue }
             if shouldChangeText(in: range, replacementString: text) {
                 textStorage?.replaceCharacters(in: range, with: text)
                 deltas[idx] = insertLen - range.length
@@ -1599,17 +1612,24 @@ final class CodeNSTextView: NSTextView {
     }
 
     private func applyMultiCursorDeleteBackward() {
-        let ranges = activeCursorRanges
+        let initialLength = (self.string as NSString).length
+        let ranges = activeCursorRanges.filter { $0.location >= 0 && NSMaxRange($0) <= initialLength }
         guard ranges.count > 1 else { return }
 
         undoManager?.beginUndoGrouping()
         var deletedRanges: [NSRange] = []
         for range in ranges.reversed() {
+            let nsText = self.string as NSString
+            guard range.location >= 0 && NSMaxRange(range) <= nsText.length else {
+                deletedRanges.append(NSRange(location: min(range.location, nsText.length), length: 0))
+                continue
+            }
             let target: NSRange
             if range.length > 0 {
                 target = range
             } else if range.location > 0 {
-                target = NSRange(location: range.location - 1, length: 1)
+                // Respect UTF-16 surrogate pairs / composed character sequences (e.g., emoji)
+                target = nsText.rangeOfComposedCharacterSequence(at: range.location - 1)
             } else {
                 deletedRanges.append(NSRange(location: 0, length: 0))
                 continue
@@ -1945,6 +1965,7 @@ final class LineNumberGutterNSView: NSView {
         while idx < NSMaxRange(charRange) && idx < nsString.length {
             let lineCharRange = nsString.lineRange(for: NSRange(location: idx, length: 0))
             let glyphIndex = layoutManager.glyphIndexForCharacter(at: lineCharRange.location)
+            guard glyphIndex < layoutManager.numberOfGlyphs else { break }
             var lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
             lineRect.origin.y += inset.height - visibleRect.origin.y
 
@@ -2050,6 +2071,7 @@ final class InlineResultsMarginNSView: NSView {
             let lineCharRange = nsString.lineRange(for: NSRange(location: idx, length: 0))
             if let item = results[lineNumber] {
                 let glyphIndex = layoutManager.glyphIndexForCharacter(at: lineCharRange.location)
+                guard glyphIndex < layoutManager.numberOfGlyphs else { break }
                 var lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
                 lineRect.origin.y += inset.height - visibleRect.origin.y
 

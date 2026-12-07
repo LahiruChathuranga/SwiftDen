@@ -55,7 +55,8 @@ public enum UpdateCheckerService {
     public static func isTrustedReleaseURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https" else { return false }
         guard let host = url.host?.lowercased(), host == "github.com" else { return false }
-        return url.path.lowercased().hasPrefix("/\(repoSlug.lowercased())/")
+        guard !url.pathComponents.contains("..") else { return false }
+        return url.standardized.path.lowercased().hasPrefix("/\(repoSlug.lowercased())/")
     }
 
     public static func checkForUpdates(currentVersion: String = currentAppVersion) async -> UpdateCheckResult {

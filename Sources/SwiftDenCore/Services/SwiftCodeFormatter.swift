@@ -31,52 +31,81 @@ public enum SwiftCodeFormatter {
 
     /// Formats Swift source code using the installed Xcode toolchain's `xcrun swift format`.
     public static func format(_ source: String) async throws -> String {
-        try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-            process.arguments = ["swift", "format"]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = ["swift", "format"]
 
-            let stdinPipe = Pipe()
-            let stdoutPipe = Pipe()
-            let stderrPipe = Pipe()
-            process.standardInput = stdinPipe
-            process.standardOutput = stdoutPipe
-            process.standardError = stderrPipe
+        let stdinPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
 
-            let outBuf = LockedDataBuffer()
-            let errBuf = LockedDataBuffer()
+        let outBuf = LockedDataBuffer()
+        let errBuf = LockedDataBuffer()
 
-            stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-                outBuf.append(handle.availableData)
+        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else {
+                outBuf.append(data)
             }
-            stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-                errBuf.append(handle.availableData)
+        }
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else {
+                errBuf.append(data)
             }
+        }
 
-            try process.run()
+        let status: Int32 = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                process.terminationHandler = { proc in
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
+                    outBuf.append(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+                    errBuf.append(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+                    continuation.resume(returning: proc.terminationStatus)
+                }
 
-            if let inputData = source.data(using: .utf8) {
-                stdinPipe.fileHandleForWriting.write(inputData)
+                do {
+                    try process.run()
+                } catch {
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
+                    continuation.resume(throwing: error)
+                    return
+                }
+
+                // Close unused child-side pipe ends in parent
+                try? stdinPipe.fileHandleForReading.close()
+                try? stdoutPipe.fileHandleForWriting.close()
+                try? stderrPipe.fileHandleForWriting.close()
+
+                if let inputData = source.data(using: .utf8) {
+                    try? stdinPipe.fileHandleForWriting.write(contentsOf: inputData)
+                }
+                try? stdinPipe.fileHandleForWriting.close()
             }
-            try? stdinPipe.fileHandleForWriting.close()
-
-            process.waitUntilExit()
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-
-            outBuf.append(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
-            errBuf.append(stderrPipe.fileHandleForReading.readDataToEndOfFile())
-
-            let outData = outBuf.snapshot()
-            let errData = errBuf.snapshot()
-
-            guard process.terminationStatus == 0,
-                  let formatted = String(data: outData, encoding: .utf8),
-                  !formatted.isEmpty else {
-                let errText = String(data: errData, encoding: .utf8) ?? "Formatting failed"
-                throw FormatError.failed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
+        } onCancel: {
+            if process.isRunning {
+                process.terminate()
             }
-            return formatted
-        }.value
+        }
+
+        let outData = outBuf.snapshot()
+        let errData = errBuf.snapshot()
+
+        guard status == 0,
+              let formatted = String(data: outData, encoding: .utf8),
+              !formatted.isEmpty else {
+            let errText = String(data: errData, encoding: .utf8) ?? "Formatting failed"
+            throw FormatError.failed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return formatted
     }
 }

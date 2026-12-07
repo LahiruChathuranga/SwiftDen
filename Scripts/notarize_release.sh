@@ -13,11 +13,11 @@ set -euo pipefail
 #          --password "xxxx-xxxx-xxxx-xxxx"
 #
 # Then run:
-#   VERSION=1.4.0 NOTARIZE_PROFILE="SwiftDenNotary" zsh Scripts/notarize_release.sh
+#   VERSION=1.7.0 NOTARIZE_PROFILE="SwiftDenNotary" zsh Scripts/notarize_release.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-VERSION="${VERSION:-1.4.0}"
+VERSION="${VERSION:-1.7.0}"
 NOTARIZE_PROFILE="${NOTARIZE_PROFILE:-SwiftDenNotary}"
 
 # Auto-detect Developer ID Application identity unless explicitly provided
@@ -43,5 +43,5 @@ zsh "$SCRIPT_DIR/create_dmg.sh"
 
 DMG_PATH="$PROJECT_DIR/dist/SwiftDen-${VERSION}.dmg"
 echo "==> Verifying Gatekeeper assessment..."
-spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" || true
+spctl --assess --type open --context context:primary-signature -v "$DMG_PATH"
 echo "==> Notarized DMG ready: $DMG_PATH"

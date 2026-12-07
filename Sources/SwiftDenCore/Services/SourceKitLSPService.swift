@@ -95,8 +95,13 @@ private final class LSPFrameReader: @unchecked Sendable {
                 }
             }
 
+            guard contentLength > 0 else {
+                buffer.removeSubrange(buffer.startIndex..<headerRange.upperBound)
+                continue
+            }
+
             let bodyStart = headerRange.upperBound
-            guard buffer.count - bodyStart >= contentLength else {
+            guard buffer.endIndex - bodyStart >= contentLength else {
                 break // Wait for more bytes
             }
 
@@ -118,6 +123,7 @@ public actor SourceKitLSPService {
     private var stdinHandle: FileHandle?
     private var isInitialized = false
     private var isDocumentOpen = false
+    private var startupTask: Task<Bool, Never>?
     private var documentVersion = 0
     private var nextRequestID = 1
     private var pendingRequests: [Int: CheckedContinuation<Data?, Never>] = [:]
@@ -152,6 +158,7 @@ public actor SourceKitLSPService {
         stdinHandle = nil
         isInitialized = false
         isDocumentOpen = false
+        startupTask = nil
     }
 
     /// Synchronously terminates any running `sourcekit-lsp` child process.
@@ -168,6 +175,26 @@ public actor SourceKitLSPService {
     }
 
     private func ensureStarted() async -> Bool {
+        if let proc = process, proc.isRunning, isInitialized {
+            return true
+        }
+        if let existingTask = startupTask {
+            return await existingTask.value
+        }
+
+        let task = Task { [weak self] () -> Bool in
+            guard let self else { return false }
+            return await self.performStart()
+        }
+        startupTask = task
+        let started = await task.value
+        if startupTask == task {
+            startupTask = nil
+        }
+        return started
+    }
+
+    private func performStart() async -> Bool {
         if let proc = process, proc.isRunning, isInitialized {
             return true
         }
@@ -212,7 +239,10 @@ public actor SourceKitLSPService {
         let reader = self.frameReader
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             let frames = reader.append(data)
             guard !frames.isEmpty else { return }
             Task { [weak self] in
@@ -221,7 +251,10 @@ public actor SourceKitLSPService {
         }
         // Drain stderr silently so pipe never blocks
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            _ = handle.availableData
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            }
         }
 
         proc.terminationHandler = { [weak self] _ in
@@ -235,8 +268,21 @@ public actor SourceKitLSPService {
         do {
             try proc.run()
         } catch {
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            try? stdinPipe.fileHandleForReading.close()
+            try? stdinPipe.fileHandleForWriting.close()
+            try? stdoutPipe.fileHandleForReading.close()
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForReading.close()
+            try? stderrPipe.fileHandleForWriting.close()
             return false
         }
+
+        // Close unused parent ends of pipes so EOF propagates cleanly on process exit
+        try? stdinPipe.fileHandleForReading.close()
+        try? stdoutPipe.fileHandleForWriting.close()
+        try? stderrPipe.fileHandleForWriting.close()
 
         self.process = proc
         self.activePIDLock.withLock { $0 = proc.processIdentifier }
@@ -283,6 +329,7 @@ public actor SourceKitLSPService {
         stdinHandle = nil
         isInitialized = false
         isDocumentOpen = false
+        startupTask = nil
     }
 
     private func handleIncomingFrames(_ frames: [Data]) {

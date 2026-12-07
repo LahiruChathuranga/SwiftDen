@@ -90,6 +90,7 @@ private func isInternalMarkerLine(_ line: String) -> Bool {
 @MainActor
 public final class SwiftExecutionEngine {
     private var activeProcess: Process?
+    private var telemetryTask: Task<Void, Never>?
     private var loadedHandles: [UnsafeMutableRawPointer] = []
     private var runGeneration: UInt64 = 0
     private var typecheckProcess: Process?
@@ -141,6 +142,8 @@ public final class SwiftExecutionEngine {
 
     public func stopCurrentRun() {
         runGeneration &+= 1
+        telemetryTask?.cancel()
+        telemetryTask = nil
         if let proc = activeProcess, proc.isRunning {
             proc.terminate()
         }
@@ -206,21 +209,25 @@ public final class SwiftExecutionEngine {
         process.qualityOfService = .utility
 
         let stderrPipe = Pipe()
-        process.standardOutput = Pipe()
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = stderrPipe
 
         let errorAccumulator = LockedStringBuffer()
+        let stderrDecoder = UTF8StreamDecoder()
         let ioGroup = DispatchGroup()
         ioGroup.enter()
 
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
+                let tail = stderrDecoder.flush()
+                if !tail.isEmpty { errorAccumulator.append(tail) }
                 handle.readabilityHandler = nil
                 ioGroup.leave()
                 return
             }
-            if let chunk = String(data: data, encoding: .utf8) {
+            let chunk = stderrDecoder.decode(data)
+            if !chunk.isEmpty {
                 errorAccumulator.append(chunk)
             }
         }
@@ -287,8 +294,8 @@ public final class SwiftExecutionEngine {
                 warmupSrc.path,
                 "-o", warmupOut.path
             ]
-            proc.standardOutput = Pipe()
-            proc.standardError = Pipe()
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
             try? proc.run()
             proc.waitUntilExit()
             try? FileManager.default.removeItem(at: warmupSrc)
@@ -377,14 +384,29 @@ public final class SwiftExecutionEngine {
         ioGroup.enter()
         ioGroup.enter()
 
+        let stdoutDecoder = UTF8StreamDecoder()
+        let stderrDecoder = UTF8StreamDecoder()
+
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty {
+                let tail = stdoutDecoder.flush()
+                if !tail.isEmpty {
+                    stdoutAccumulator.append(tail)
+                    let filtered = stdoutLineFilter.push(tail)
+                    if !filtered.isEmpty {
+                        Task { @MainActor in
+                            guard let self, self.runGeneration == generation else { return }
+                            onOutput(filtered)
+                        }
+                    }
+                }
                 handle.readabilityHandler = nil
                 ioGroup.leave()
                 return
             }
-            guard let chunk = String(data: data, encoding: .utf8) else { return }
+            let chunk = stdoutDecoder.decode(data)
+            guard !chunk.isEmpty else { return }
             stdoutAccumulator.append(chunk)
             let filtered = stdoutLineFilter.push(chunk)
             guard !filtered.isEmpty else { return }
@@ -397,11 +419,20 @@ public final class SwiftExecutionEngine {
         stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty {
+                let tail = stderrDecoder.flush()
+                if !tail.isEmpty {
+                    stderrAccumulator.append(tail)
+                    Task { @MainActor in
+                        guard let self, self.runGeneration == generation else { return }
+                        onOutput(tail)
+                    }
+                }
                 handle.readabilityHandler = nil
                 ioGroup.leave()
                 return
             }
-            guard let chunk = String(data: data, encoding: .utf8) else { return }
+            let chunk = stderrDecoder.decode(data)
+            guard !chunk.isEmpty else { return }
             stderrAccumulator.append(chunk)
             Task { @MainActor in
                 guard let self, self.runGeneration == generation else { return }
@@ -430,6 +461,8 @@ public final class SwiftExecutionEngine {
 
                 Task { @MainActor in
                     guard let self, self.runGeneration == generation else { return }
+                    self.telemetryTask?.cancel()
+                    self.telemetryTask = nil
                     if self.activeProcess === proc {
                         self.activeProcess = nil
                     }
@@ -447,12 +480,14 @@ public final class SwiftExecutionEngine {
             try? stdoutPipe.fileHandleForWriting.close()
             try? stderrPipe.fileHandleForWriting.close()
             let childPID = process.processIdentifier
-            Task.detached(priority: .utility) {
-                while process.isRunning {
+            telemetryTask?.cancel()
+            telemetryTask = Task.detached(priority: .utility) {
+                while !Task.isCancelled {
                     let ms = max(0.0, (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0)
-                    if let sample = sampleProcessTelemetry(pid: childPID, elapsedMs: ms) {
-                        telemetryBuffer.append(sample)
+                    guard let sample = sampleProcessTelemetry(pid: childPID, elapsedMs: ms) else {
+                        break
                     }
+                    telemetryBuffer.append(sample)
                     try? await Task.sleep(for: .milliseconds(80))
                 }
             }
@@ -461,6 +496,9 @@ public final class SwiftExecutionEngine {
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             ioGroup.leave()
             ioGroup.leave()
+            if let tempScriptToDelete {
+                try? FileManager.default.removeItem(at: tempScriptToDelete)
+            }
             activeProcess = nil
             onOutput("Failed to launch Swift toolchain: \(error.localizedDescription)\n")
             onComplete(-1, 0, [], [:])
@@ -589,7 +627,7 @@ public final class SwiftExecutionEngine {
                     }
 
                     guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
-                        let dlErr = String(cString: dlerror())
+                        let dlErr = dlerror().map { String(cString: $0) } ?? "Unknown dlopen error"
                         try? FileManager.default.removeItem(at: dylibURL)
                         onLog("dlopen error: \(dlErr)\n")
                         onResult(nil, elapsedMs, diags)
@@ -598,13 +636,13 @@ public final class SwiftExecutionEngine {
 
                     // Unlink the temporary dylib once mapped by dyld so disk space is reclaimed on exit
                     try? FileManager.default.removeItem(at: dylibURL)
-                    self.loadedHandles.append(handle)
 
                     guard let sym = dlsym(handle, entrySymbol) else {
                         onLog("Failed to locate preview entrypoint symbol \(entrySymbol)\n")
                         onResult(nil, elapsedMs, diags)
                         return
                     }
+                    self.loadedHandles.append(handle)
 
                     typealias FactoryFn = @convention(c) () -> Int
                     let factory = unsafeBitCast(sym, to: FactoryFn.self)
@@ -633,6 +671,7 @@ public final class SwiftExecutionEngine {
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             ioGroup.leave()
             ioGroup.leave()
+            try? FileManager.default.removeItem(at: srcURL)
             activeProcess = nil
             onLog("Failed to invoke swiftc: \(error.localizedDescription)\n")
             onResult(nil, 0, [])

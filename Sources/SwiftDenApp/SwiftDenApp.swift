@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Darwin
 import SwiftDenCore
 
 @main
@@ -196,6 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var onWillTerminate: (@MainActor () -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Ignore SIGPIPE so writes to exited child pipes (sourcekit-lsp / swift format) return EPIPE instead of killing the IDE
+        signal(SIGPIPE, SIG_IGN)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }

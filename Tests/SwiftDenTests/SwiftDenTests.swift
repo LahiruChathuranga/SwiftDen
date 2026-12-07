@@ -1202,4 +1202,26 @@ struct LegacyMigrationAndShutdownTests {
         #expect(store.isRunning == false)
         #expect(FileManager.default.fileExists(atPath: storageURL.path))
     }
+
+    @Test("UTF8StreamDecoder preserves multi-byte UTF-8 characters split across pipe chunks")
+    func utf8StreamDecoderPreservesSplitSequences() {
+        let decoder = UTF8StreamDecoder()
+        let full = "Hello → SwiftDen 🚀✓"
+        let bytes = Array(full.utf8)
+
+        var output = ""
+        // Feed 1 byte at a time to force every multi-byte sequence to split across reads
+        for byte in bytes {
+            output += decoder.decode(Data([byte]))
+        }
+        output += decoder.flush()
+
+        #expect(output == full)
+    }
+
+    @Test("UpdateCheckerService rejects path-traversal segments in GitHub release URLs")
+    func updateCheckerRejectsPathTraversal() {
+        let traversal = URL(string: "https://github.com/LahiruChathuranga/SwiftDen/../../attacker/repo/releases")!
+        #expect(UpdateCheckerService.isTrustedReleaseURL(traversal) == false)
+    }
 }
