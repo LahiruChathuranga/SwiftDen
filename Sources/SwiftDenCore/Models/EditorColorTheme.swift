@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 public enum EditorColorTheme: String, Codable, CaseIterable, Identifiable, Sendable {
-    case swiftPaneDefault = "SwiftPane Default"
+    case swiftDenDefault = "SwiftDen Default"
     case xcodeCivic = "Xcode Civic"
     case xcodeDusk = "Xcode Dusk"
     case xcodeMidnight = "Xcode Midnight"
@@ -15,7 +15,7 @@ public enum EditorColorTheme: String, Codable, CaseIterable, Identifiable, Senda
 
     public var symbol: String {
         switch self {
-        case .swiftPaneDefault: return "sparkles"
+        case .swiftDenDefault: return "sparkles"
         case .xcodeCivic: return "hammer"
         case .xcodeDusk: return "moon.stars"
         case .xcodeMidnight: return "moon.fill"
@@ -28,7 +28,7 @@ public enum EditorColorTheme: String, Codable, CaseIterable, Identifiable, Senda
 
     public var badgeLabel: String {
         switch self {
-        case .swiftPaneDefault, .solarized: return "Adaptive"
+        case .swiftDenDefault, .solarized: return "Adaptive"
         case .xcodeSunset, .xcodePresentation: return "Light"
         case .xcodeCivic, .xcodeDusk, .xcodeMidnight, .dracula: return "Dark"
         }
@@ -36,7 +36,7 @@ public enum EditorColorTheme: String, Codable, CaseIterable, Identifiable, Senda
 
     public func palette(forSystemDark isDark: Bool) -> EditorThemePalette {
         switch self {
-        case .swiftPaneDefault:
+        case .swiftDenDefault:
             if isDark {
                 return EditorThemePalette(
                     isDarkCanvas: true,

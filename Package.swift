@@ -2,28 +2,28 @@
 import PackageDescription
 
 let package = Package(
-    name: "SwiftPane",
+    name: "SwiftDen",
     platforms: [
         .macOS("26.0")
     ],
     products: [
-        .library(name: "SwiftPaneCore", targets: ["SwiftPaneCore"]),
-        .executable(name: "SwiftPane", targets: ["SwiftPane"])
+        .library(name: "SwiftDenCore", targets: ["SwiftDenCore"]),
+        .executable(name: "SwiftDen", targets: ["SwiftDen"])
     ],
     targets: [
         .target(
-            name: "SwiftPaneCore",
-            path: "Sources/SwiftPaneCore"
+            name: "SwiftDenCore",
+            path: "Sources/SwiftDenCore"
         ),
         .executableTarget(
-            name: "SwiftPane",
-            dependencies: ["SwiftPaneCore"],
-            path: "Sources/SwiftPaneApp"
+            name: "SwiftDen",
+            dependencies: ["SwiftDenCore"],
+            path: "Sources/SwiftDenApp"
         ),
         .testTarget(
-            name: "SwiftPaneTests",
-            dependencies: ["SwiftPaneCore"],
-            path: "Tests/SwiftPaneTests"
+            name: "SwiftDenTests",
+            dependencies: ["SwiftDenCore"],
+            path: "Tests/SwiftDenTests"
         )
     ]
 )

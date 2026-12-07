@@ -69,7 +69,7 @@ struct CommandPaletteView: View {
                 category: "Actions",
                 action: {
                     NotificationCenter.default.post(
-                        name: .swiftPaneEditorAction,
+                        name: .swiftDenEditorAction,
                         object: EditorCommandAction.toggleComment.rawValue,
                         userInfo: ["focusEditor": true]
                     )
@@ -84,7 +84,7 @@ struct CommandPaletteView: View {
                 category: "Actions",
                 action: {
                     NotificationCenter.default.post(
-                        name: .swiftPaneEditorAction,
+                        name: .swiftDenEditorAction,
                         object: EditorCommandAction.duplicateLine.rawValue,
                         userInfo: ["focusEditor": true]
                     )
@@ -99,7 +99,7 @@ struct CommandPaletteView: View {
                 category: "Actions",
                 action: {
                     NotificationCenter.default.post(
-                        name: .swiftPaneEditorAction,
+                        name: .swiftDenEditorAction,
                         object: EditorCommandAction.addNextOccurrence.rawValue,
                         userInfo: ["focusEditor": true]
                     )
@@ -114,7 +114,7 @@ struct CommandPaletteView: View {
                 category: "Actions",
                 action: {
                     NotificationCenter.default.post(
-                        name: .swiftPaneEditorAction,
+                        name: .swiftDenEditorAction,
                         object: EditorCommandAction.showQuickHelp.rawValue,
                         userInfo: ["focusEditor": true]
                     )
@@ -207,7 +207,7 @@ struct CommandPaletteView: View {
             PaletteItem(
                 id: "act-updates",
                 title: "Check for Updates…",
-                subtitle: "Check GitHub Releases for a newer version of SwiftPane",
+                subtitle: "Check GitHub Releases for a newer version of SwiftDen",
                 icon: "arrow.down.circle",
                 shortcut: nil,
                 category: "Actions",

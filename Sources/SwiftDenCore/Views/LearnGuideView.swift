@@ -129,15 +129,15 @@ public struct LearningLesson: Identifiable, Hashable, Sendable {
             keyPoints: [
                 "Serial queues guarantee mutual exclusion without locks — Task #2 waits for Task #1.",
                 "Concurrent queues maximize throughput by running independent work in parallel.",
-                "Use SwiftPane's sync span(\"label\") { ... } inside GCD closures to visualize exact execution bars."
+                "Use SwiftDen's sync span(\"label\") { ... } inside GCD closures to visualize exact execution bars."
             ],
             whatToWatch: "In Concurrency & Thread Swimlanes, Serial #1/#2/#3 line up end-to-end with zero overlap, while Concurrent #1/#2/#3 overlap in parallel across Worker #1, #2, and #3!",
             templateTag: "Concurrency",
             code: """
             import Foundation
 
-            let serialQueue = DispatchQueue(label: "com.swiftpane.serial")
-            let concurrentQueue = DispatchQueue(label: "com.swiftpane.concurrent", attributes: .concurrent)
+            let serialQueue = DispatchQueue(label: "com.swiftden.serial")
+            let concurrentQueue = DispatchQueue(label: "com.swiftden.concurrent", attributes: .concurrent)
             let group = DispatchGroup()
 
             trace("Start Serial Queue")
@@ -243,10 +243,10 @@ public struct LearningLesson: Identifiable, Hashable, Sendable {
         ),
         LearningLesson(
             id: "power-helpers",
-            category: "SwiftPane Power Guide",
+            category: "SwiftDen Power Guide",
             title: "Built-In Helpers & Package Imports",
             icon: "wand.and.stars",
-            summary: "SwiftPane injects zero-import helpers (inspect, trace, span) into every script and supports 1-line Swift Package imports with `// package:` directives.",
+            summary: "SwiftDen injects zero-import helpers (inspect, trace, span) into every script and supports 1-line Swift Package imports with `// package:` directives.",
             keyPoints: [
                 "inspect(\"name\", value): re-snapshots Stack/Heap address & ARC count after a mutation.",
                 "trace(\"label\") & span(\"label\") { ... }: plot markers and bars on Thread Swimlanes.",
@@ -299,7 +299,7 @@ struct LearnGuideView: View {
                     .font(.title3)
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Learn Swift with SwiftPane")
+                    Text("Learn Swift with SwiftDen")
                         .font(.headline.weight(.bold))
                     Text("Interactive Memory, ARC, Concurrency & Power Guides — run any lesson live")
                         .font(.caption)
@@ -387,7 +387,7 @@ struct LearnGuideView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "play.fill")
-                                    Text("Try in SwiftPane")
+                                    Text("Try in SwiftDen")
                                 }
                                 .font(.caption.weight(.bold))
                             }

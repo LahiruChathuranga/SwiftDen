@@ -1,12 +1,12 @@
-# SwiftPane Power User Guide
+# SwiftDen Power User Guide
 
-Get the most out of **SwiftPane** for daily SwiftUI prototyping, algorithm benchmarking, and Swift learning.
+Get the most out of **SwiftDen** for daily SwiftUI prototyping, algorithm benchmarking, and Swift learning.
 
 ---
 
 ## 1. Built-In Script Helpers (Zero Imports Required)
 
-When running any Swift Script in SwiftPane, these helpers are automatically available:
+When running any Swift Script in SwiftDen, these helpers are automatically available:
 
 | Helper | Purpose | Example |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@ When running any Swift Script in SwiftPane, these helpers are automatically avai
 
 ## 2. Importing Swift Packages in 1 Line (`// package:`)
 
-Add a directive at the top of any Swift script — SwiftPane automatically generates a cached SwiftPM runner behind the scenes:
+Add a directive at the top of any Swift script — SwiftDen automatically generates a cached SwiftPM runner behind the scenes:
 
 ```swift
 // Remote GitHub package (HTTPS or SSH)

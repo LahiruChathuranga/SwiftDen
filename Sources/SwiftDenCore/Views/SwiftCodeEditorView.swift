@@ -19,8 +19,8 @@ public enum EditorCommandAction: String, Sendable {
 }
 
 public extension Notification.Name {
-    static let swiftPaneToggleComment = Notification.Name("SwiftPaneToggleComment")
-    static let swiftPaneEditorAction = Notification.Name("SwiftPaneEditorAction")
+    static let swiftDenToggleComment = Notification.Name("SwiftDenToggleComment")
+    static let swiftDenEditorAction = Notification.Name("SwiftDenEditorAction")
 }
 
 struct SwiftCodeEditorView: NSViewRepresentable {
@@ -113,7 +113,7 @@ final class EditorContainerNSView: NSView {
         initialText: String,
         fontSize: CGFloat,
         isDark: Bool,
-        editorTheme: EditorColorTheme = .swiftPaneDefault,
+        editorTheme: EditorColorTheme = .swiftDenDefault,
         delegate: NSTextViewDelegate
     ) {
         self.currentFontSize = fontSize
@@ -162,13 +162,13 @@ final class EditorContainerNSView: NSView {
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleToggleComment),
-            name: .swiftPaneToggleComment,
+            name: .swiftDenToggleComment,
             object: nil
         )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleEditorAction),
-            name: .swiftPaneEditorAction,
+            name: .swiftDenEditorAction,
             object: nil
         )
     }
@@ -297,7 +297,7 @@ final class EditorContainerNSView: NSView {
         gutterView.needsDisplay = true
     }
 
-    func updateAppearance(fontSize: CGFloat, isDark: Bool, editorTheme: EditorColorTheme = .swiftPaneDefault) {
+    func updateAppearance(fontSize: CGFloat, isDark: Bool, editorTheme: EditorColorTheme = .swiftDenDefault) {
         guard fontSize != currentFontSize || isDark != currentIsDark || editorTheme != currentEditorTheme else { return }
         currentFontSize = fontSize
         currentIsDark = isDark
@@ -2088,7 +2088,7 @@ public final class SwiftSyntaxHighlighter {
 
     public init() {}
 
-    public func baseTextColor(isDark: Bool, theme: EditorColorTheme = .swiftPaneDefault) -> NSColor {
+    public func baseTextColor(isDark: Bool, theme: EditorColorTheme = .swiftDenDefault) -> NSColor {
         theme.palette(forSystemDark: isDark).baseText
     }
 
@@ -2096,7 +2096,7 @@ public final class SwiftSyntaxHighlighter {
         storage: NSTextStorage,
         fontSize: CGFloat,
         isDark: Bool,
-        theme: EditorColorTheme = .swiftPaneDefault
+        theme: EditorColorTheme = .swiftDenDefault
     ) {
         let fullRange = NSRange(location: 0, length: storage.length)
         guard fullRange.length > 0 else { return }

@@ -22,7 +22,7 @@ public enum UpdateCheckResult: Sendable, Equatable {
 }
 
 public enum UpdateCheckerService {
-    public static let repoSlug = "LahiruChathuranga/SwiftPane"
+    public static let repoSlug = "LahiruChathuranga/SwiftDen"
 
     public static var currentAppVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.6.4"
@@ -65,7 +65,7 @@ public enum UpdateCheckerService {
 
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("SwiftPane/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("SwiftDen/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -110,13 +110,13 @@ public enum UpdateCheckerService {
         case .upToDate(let current):
             alert.alertStyle = .informational
             alert.messageText = "You're up to date!"
-            alert.informativeText = "SwiftPane v\(current) is the latest available version."
+            alert.informativeText = "SwiftDen v\(current) is the latest available version."
             alert.addButton(withTitle: "OK")
             alert.runModal()
 
         case .updateAvailable(let current, let latest):
             alert.alertStyle = .informational
-            alert.messageText = "SwiftPane v\(latest.version) is available"
+            alert.messageText = "SwiftDen v\(latest.version) is available"
             alert.informativeText = "You are currently running v\(current). Open the GitHub Release page to download the latest DMG?"
             alert.addButton(withTitle: "Download Update")
             alert.addButton(withTitle: "Later")

@@ -157,7 +157,7 @@ struct ThemeStudioPopoverView: View {
                 )
 
                 HStack(spacing: 4) {
-                    Text(theme.rawValue.replacingOccurrences(of: "SwiftPane ", with: ""))
+                    Text(theme.rawValue.replacingOccurrences(of: "SwiftDen ", with: ""))
                         .font(.system(size: 11, weight: active ? .bold : .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)

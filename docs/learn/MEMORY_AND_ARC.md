@@ -1,6 +1,6 @@
 # Swift Memory, ARC & Copy-on-Write — Interactive Guide
 
-Use this guide alongside **SwiftPane's Inspector tab** to *see* how Swift manages memory at runtime instead of guessing. Every snippet below can be pasted straight into a Swift Script in SwiftPane (`⇧⌘N`) and run with `⌘R`.
+Use this guide alongside **SwiftDen's Inspector tab** to *see* how Swift manages memory at runtime instead of guessing. Every snippet below can be pasted straight into a Swift Script in SwiftDen (`⇧⌘N`) and run with `⌘R`.
 
 ---
 
@@ -10,7 +10,7 @@ In Swift:
 - **Value types** (`struct`, `enum`, `Int`, `Double`, `Bool`, tuples) are stored **inline on the Stack** (or inline inside their enclosing container). Assigning a value type creates an **independent copy** — zero heap allocation, zero ARC overhead.
 - **Reference types** (`class`, `actor`, closures) are allocated on the **Heap**. The stack variable only holds an **8-byte pointer** (`0x6000…`) to that heap object. Assigning a class copies the *pointer*, not the object.
 
-### Try It in SwiftPane
+### Try It in SwiftDen
 *(Or open `+ → From Template → Memory: Struct vs. Class & ARC`)*
 
 ```swift
@@ -106,7 +106,7 @@ Run again (`⌘R`):
 
 Swift's standard collections are **value types (`struct`)** that store their elements in a **shared heap buffer**. Copying an `Array` does *not* immediately copy all its elements — Swift waits until one copy is mutated (**Copy-on-Write**), and only then allocates a fresh buffer if the buffer is shared (`isKnownUniquelyReferenced`).
 
-### Try It in SwiftPane
+### Try It in SwiftDen
 *(Or open `+ → From Template → Memory: Copy-on-Write (Array)`)*
 
 ```swift
@@ -131,4 +131,4 @@ inspect("mutatedCopy", mutatedCopy)
 - **`size`**: Exact bytes needed to store a value of `T`.
 - **`stride`**: Distance in bytes between consecutive elements of `T` in an array (includes alignment padding).
 
-Every variable card in SwiftPane's **Stack Frame** displays its real `MemoryLayout<T>.size` (e.g., `Int` = `8B`, `PointValue` = `16B`, `class` pointer = `8B`).
+Every variable card in SwiftDen's **Stack Frame** displays its real `MemoryLayout<T>.size` (e.g., `Int` = `8B`, `PointValue` = `16B`, `class` pointer = `8B`).

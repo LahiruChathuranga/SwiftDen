@@ -96,7 +96,7 @@ public final class WorkspaceStore {
             try? FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            let dir = appSupport.appendingPathComponent("SwiftPane", isDirectory: true)
+            let dir = appSupport.appendingPathComponent("SwiftDen", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             self.storageURL = dir.appendingPathComponent("notebooks_v1.json")
         }
@@ -553,10 +553,10 @@ public final class WorkspaceStore {
         guard let pngData = renderLivePreviewPNGData() else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let baseName = (currentNotebook?.title ?? "SwiftPanePreview")
+        let baseName = (currentNotebook?.title ?? "SwiftDenPreview")
             .replacingOccurrences(of: " ", with: "")
             .filter { $0.isLetter || $0.isNumber || $0 == "_" }
-        panel.nameFieldStringValue = "\(baseName.isEmpty ? "SwiftPanePreview" : baseName)@2x.png"
+        panel.nameFieldStringValue = "\(baseName.isEmpty ? "SwiftDenPreview" : baseName)@2x.png"
         if panel.runModal() == .OK, let url = panel.url {
             try? pngData.write(to: url)
         }
@@ -564,14 +564,14 @@ public final class WorkspaceStore {
 
     // MARK: - Local JSON Persistence
 
-    private static let appearanceDefaultsKey = "SwiftPaneAppearance"
-    private static let editorThemeDefaultsKey = "SwiftPaneEditorTheme"
-    private static let studioThemeDefaultsKey = "SwiftPaneStudioTheme"
+    private static let appearanceDefaultsKey = "SwiftDenAppearance"
+    private static let editorThemeDefaultsKey = "SwiftDenEditorTheme"
+    private static let studioThemeDefaultsKey = "SwiftDenStudioTheme"
 
     private static func loadSavedEditorTheme() -> EditorColorTheme {
         guard let raw = UserDefaults.standard.string(forKey: editorThemeDefaultsKey),
               let theme = EditorColorTheme(rawValue: raw) else {
-            return .swiftPaneDefault
+            return .swiftDenDefault
         }
         return theme
     }

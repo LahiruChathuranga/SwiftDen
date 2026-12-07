@@ -1,7 +1,7 @@
 import Testing
 import Foundation
 import AppKit
-@testable import SwiftPaneCore
+@testable import SwiftDenCore
 
 // MARK: - 1. Root View Detection & Execution Mode Tests
 
@@ -123,7 +123,7 @@ struct WorkspaceStoreTests {
 
     private func makeTempStorageURL() -> URL {
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneTests_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SwiftDenTests_\(UUID().uuidString)", isDirectory: true)
             .appendingPathComponent("notebooks.json")
     }
 
@@ -243,7 +243,7 @@ struct SwiftExecutionEngineTests {
         var output = ""
         let result: (Int32, Int, [SwiftDiagnostic], [Int: InlineLineResult]) = await withCheckedContinuation { cont in
             engine.runSwiftScript(
-                code: "print(\"SWIFTPANE_OK_42\")",
+                code: "print(\"SWIFTDEN_OK_42\")",
                 onOutput: { chunk in output += chunk },
                 onComplete: { status, ms, diags, inline in
                     cont.resume(returning: (status, ms, diags, inline))
@@ -254,7 +254,7 @@ struct SwiftExecutionEngineTests {
         #expect(result.0 == 0)
         #expect(result.1 >= 0)
         #expect(result.2.isEmpty)
-        #expect(output.contains("SWIFTPANE_OK_42"))
+        #expect(output.contains("SWIFTDEN_OK_42"))
     }
 
     @Test("Reports structured diagnostic on invalid Swift script")
@@ -611,7 +611,7 @@ struct SwiftExecutionEngineTests {
     @Test("Resolves and executes a real local Swift Package dependency directive")
     func executesScriptWithLocalSwiftPackageDependency() async throws {
         let tmpRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPanePkgTest_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SwiftDenPkgTest_\(UUID().uuidString)", isDirectory: true)
         let pkgDir = tmpRoot.appendingPathComponent("DemoMath", isDirectory: true)
         let srcDir = pkgDir.appendingPathComponent("Sources/DemoMath", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpRoot) }
@@ -744,7 +744,7 @@ struct FormatterAndEditorTests {
     @Test("WorkspaceStore.formatCurrentCode updates active notebook")
     func storeFormatsCurrentNotebook() async {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneFmt_\(UUID().uuidString)/notebooks.json")
+            .appendingPathComponent("SwiftDenFmt_\(UUID().uuidString)/notebooks.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
         let store = WorkspaceStore(storageURL: url, autoStart: false)
@@ -794,7 +794,7 @@ struct FormatterAndEditorTests {
     @Test("WorkspaceStore caps console output to bound memory usage")
     func workspaceStoreCapsConsoleMemory() {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneMem_\(UUID().uuidString)/notebooks.json")
+            .appendingPathComponent("SwiftDenMem_\(UUID().uuidString)/notebooks.json")
         defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
 
         let store = WorkspaceStore(storageURL: tmp, autoStart: false)
@@ -808,7 +808,7 @@ struct FormatterAndEditorTests {
     @Test("Switching to script clears livePreviewNSView and deleting active notebook stops running state")
     func workspaceStoreLifecycleCleanup() {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneLifecycle_\(UUID().uuidString)/notebooks.json")
+            .appendingPathComponent("SwiftDenLifecycle_\(UUID().uuidString)/notebooks.json")
         defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
 
         let store = WorkspaceStore(storageURL: tmp, autoStart: false)
@@ -994,7 +994,7 @@ struct FormatterAndEditorTests {
     @Test("Templates create notebooks and UpdateChecker compares semantic versions")
     func templatesAndVersionComparison() {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneTpl_\(UUID().uuidString)/notebooks.json")
+            .appendingPathComponent("SwiftDenTpl_\(UUID().uuidString)/notebooks.json")
         defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
 
         let store = WorkspaceStore(storageURL: tmp, autoStart: false)
@@ -1012,7 +1012,7 @@ struct FormatterAndEditorTests {
     @Test("Live preview PNG exporter renders valid Retina PNG data")
     func livePreviewPNGExporterProducesValidPNG() {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPanePNG_\(UUID().uuidString)/notebooks.json")
+            .appendingPathComponent("SwiftDenPNG_\(UUID().uuidString)/notebooks.json")
         defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
 
         let store = WorkspaceStore(storageURL: tmp, autoStart: false)
@@ -1057,10 +1057,10 @@ struct FormatterAndEditorTests {
         #expect(manifest.contains(#"/tmp/a\"b\\c"#))
         #expect(manifest.contains(#"Prod\"X"#))
 
-        // 3. UpdateCheckerService only trusts HTTPS URLs under LahiruChathuranga/SwiftPane on github.com
-        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://github.com/LahiruChathuranga/SwiftPane/releases/tag/v1.6.3")!) == true)
-        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "http://github.com/LahiruChathuranga/SwiftPane/releases/tag/v1.6.3")!) == false)
-        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://evil.example.com/LahiruChathuranga/SwiftPane/releases")!) == false)
+        // 3. UpdateCheckerService only trusts HTTPS URLs under LahiruChathuranga/SwiftDen on github.com
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://github.com/LahiruChathuranga/SwiftDen/releases/tag/v1.6.3")!) == true)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "http://github.com/LahiruChathuranga/SwiftDen/releases/tag/v1.6.3")!) == false)
+        #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://evil.example.com/LahiruChathuranga/SwiftDen/releases")!) == false)
         #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "https://github.com/otheruser/otherrepo/releases/tag/v1.0.0")!) == false)
         #expect(UpdateCheckerService.isTrustedReleaseURL(URL(string: "file:///Applications/Calculator.app")!) == false)
     }
@@ -1094,13 +1094,13 @@ struct FormatterAndEditorTests {
     @Test("SourceKitLSPService returns real Swift standard library completions")
     func sourceKitLSPReturnsSwiftCompletions() async {
         let tmpRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneLSPTest_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SwiftDenLSPTest_\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpRoot) }
 
         let lsp = SourceKitLSPService(workspaceRoot: tmpRoot)
         let code = """
         import Foundation
-        let greeting = "Hello SwiftPane"
+        let greeting = "Hello SwiftDen"
         greeting.
         """
 
@@ -1114,13 +1114,13 @@ struct FormatterAndEditorTests {
     @Test("SourceKitLSPService returns real Quick-Help hover declaration and docs")
     func sourceKitLSPReturnsHoverQuickHelp() async {
         let tmpRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftPaneLSPHoverTest_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SwiftDenLSPHoverTest_\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpRoot) }
 
         let lsp = SourceKitLSPService(workspaceRoot: tmpRoot)
         let code = """
         import Foundation
-        let greeting = "Hello SwiftPane"
+        let greeting = "Hello SwiftDen"
         let lower = greeting.lowercased()
         """
 
@@ -1148,10 +1148,10 @@ struct StdoutCaptureTests {
             captured += chunk
         }
 
-        Swift.print("SWIFTPANE_LIVE_STDOUT_777")
+        Swift.print("SWIFTDEN_LIVE_STDOUT_777")
         try? await Task.sleep(for: .milliseconds(120))
         service.stop()
 
-        #expect(captured.contains("SWIFTPANE_LIVE_STDOUT_777"))
+        #expect(captured.contains("SWIFTDEN_LIVE_STDOUT_777"))
     }
 }

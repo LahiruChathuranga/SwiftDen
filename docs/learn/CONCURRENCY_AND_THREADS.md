@@ -1,12 +1,12 @@
 # Swift Concurrency, Threads & Queues — Interactive Guide
 
-This guide explains how **threads**, **GCD queues**, **Swift 6 structured concurrency (`async`/`await`, `TaskGroup`)**, and **Actors** execute under the hood — with runnable examples you can visualize live on **SwiftPane's Concurrency & Thread Swimlanes**.
+This guide explains how **threads**, **GCD queues**, **Swift 6 structured concurrency (`async`/`await`, `TaskGroup`)**, and **Actors** execute under the hood — with runnable examples you can visualize live on **SwiftDen's Concurrency & Thread Swimlanes**.
 
 ---
 
-## 1. Visual Tracing Helpers Built Into SwiftPane
+## 1. Visual Tracing Helpers Built Into SwiftDen
 
-Every Swift script in SwiftPane automatically has these zero-import helpers available:
+Every Swift script in SwiftDen automatically has these zero-import helpers available:
 
 - `trace("label")` — Drops a timestamped dot on the current thread's swimlane.
 - `span("label") { ... }` — Measures a **synchronous** block (for GCD `DispatchQueue` closures) as a horizontal bar on the thread that ran it.
@@ -19,14 +19,14 @@ Every Swift script in SwiftPane automatically has these zero-import helpers avai
 - **Serial Queue** (`DispatchQueue(label: "...")`): Executes tasks **one at a time** in FIFO order. Task #2 cannot start until Task #1 finishes. Great for protecting shared mutable state in legacy GCD code.
 - **Concurrent Queue** (`DispatchQueue(label: "...", attributes: .concurrent)`): Starts multiple tasks **simultaneously** across available worker threads. Tasks finish in any order.
 
-### Try It in SwiftPane
+### Try It in SwiftDen
 *(Or open `+ → From Template → Concurrency: Serial vs. Concurrent Queues`)*
 
 ```swift
 import Foundation
 
-let serialQueue = DispatchQueue(label: "com.swiftpane.serial")
-let concurrentQueue = DispatchQueue(label: "com.swiftpane.concurrent", attributes: .concurrent)
+let serialQueue = DispatchQueue(label: "com.swiftden.serial")
+let concurrentQueue = DispatchQueue(label: "com.swiftden.concurrent", attributes: .concurrent)
 let group = DispatchGroup()
 
 // 1. Serial Queue -> sequential, non-overlapping bars
@@ -71,7 +71,7 @@ Unlike GCD (which can over-subscribe and spawn dozens of OS threads when threads
 2. That worker thread immediately runs another ready task.
 3. When the awaited work finishes, the task **resumes** — potentially on a different worker thread!
 
-### Try It in SwiftPane
+### Try It in SwiftDen
 *(Or open `+ → From Template → Concurrency: Thread Swimlanes`)*
 
 ```swift
@@ -112,7 +112,7 @@ A **data race** occurs when two threads access the same memory concurrently and 
 - An `actor` protects its mutable state by allowing only **one task at a time** to execute its isolated methods.
 - **`@MainActor`** is a global actor bound to the **Main Thread** — required for all UI updates (SwiftUI / AppKit).
 
-### Try It in SwiftPane
+### Try It in SwiftDen
 *(Or open `+ → From Template → Concurrency: Actor & MainActor Hops`)*
 
 ```swift

@@ -1,24 +1,24 @@
 #!/bin/zsh
 set -euo pipefail
 
-# Turnkey Developer ID signing, Apple notarization, and stapling for SwiftPane.dmg
+# Turnkey Developer ID signing, Apple notarization, and stapling for SwiftDen.dmg
 #
 # One-time setup:
 #   1. In Xcode -> Settings -> Accounts -> Manage Certificates -> "+" -> Developer ID Application
 #   2. Create an app-specific password at https://appleid.apple.com
 #   3. Store notarization credentials in your Keychain once:
-#        xcrun notarytool store-credentials "SwiftPaneNotary" \
+#        xcrun notarytool store-credentials "SwiftDenNotary" \
 #          --apple-id "you@example.com" \
 #          --team-id "YOUR_TEAM_ID" \
 #          --password "xxxx-xxxx-xxxx-xxxx"
 #
 # Then run:
-#   VERSION=1.4.0 NOTARIZE_PROFILE="SwiftPaneNotary" zsh Scripts/notarize_release.sh
+#   VERSION=1.4.0 NOTARIZE_PROFILE="SwiftDenNotary" zsh Scripts/notarize_release.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 VERSION="${VERSION:-1.4.0}"
-NOTARIZE_PROFILE="${NOTARIZE_PROFILE:-SwiftPaneNotary}"
+NOTARIZE_PROFILE="${NOTARIZE_PROFILE:-SwiftDenNotary}"
 
 # Auto-detect Developer ID Application identity unless explicitly provided
 IDENTITY="${CODESIGN_IDENTITY:-}"
@@ -41,7 +41,7 @@ VERSION="$VERSION" \
 INSTALL_LOCAL=1 \
 zsh "$SCRIPT_DIR/create_dmg.sh"
 
-DMG_PATH="$PROJECT_DIR/dist/SwiftPane-${VERSION}.dmg"
+DMG_PATH="$PROJECT_DIR/dist/SwiftDen-${VERSION}.dmg"
 echo "==> Verifying Gatekeeper assessment..."
 spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" || true
 echo "==> Notarized DMG ready: $DMG_PATH"

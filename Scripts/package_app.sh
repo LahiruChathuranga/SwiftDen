@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-APP_NAME="SwiftPane"
+APP_NAME="SwiftDen"
 VERSION="${VERSION:-1.6.4}"
 BUILD_NUMBER="${BUILD_NUMBER:-14}"
 DIST_DIR="$PROJECT_DIR/dist"

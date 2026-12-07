@@ -105,7 +105,7 @@ public final class SwiftExecutionEngine {
             root = cacheRootURL
         } else {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            root = caches.appendingPathComponent("SwiftPane", isDirectory: true)
+            root = caches.appendingPathComponent("SwiftDen", isDirectory: true)
         }
         self.moduleCacheURL = root.appendingPathComponent("ModuleCache", isDirectory: true)
         self.packagesCacheURL = root.appendingPathComponent("Packages", isDirectory: true)
@@ -480,7 +480,7 @@ public final class SwiftExecutionEngine {
         let rootStruct = PlaygroundNotebook.firstViewStructName(in: code) ?? "PlaygroundView"
         let shortID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
         let moduleName = "SPPreview_\(shortID)"
-        let entrySymbol = "swiftpane_create_view_\(shortID)"
+        let entrySymbol = "swiftden_create_view_\(shortID)"
 
         try? FileManager.default.createDirectory(at: buildScratchURL, withIntermediateDirectories: true)
         let srcURL = buildScratchURL.appendingPathComponent("\(moduleName).swift")
@@ -491,7 +491,7 @@ public final class SwiftExecutionEngine {
         let bridgedSource = """
         \(code)
 
-        // MARK: - Auto-Generated SwiftPane Hosting Entrypoint
+        // MARK: - Auto-Generated SwiftDen Hosting Entrypoint
         import SwiftUI
         import AppKit
 

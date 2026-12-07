@@ -121,7 +121,7 @@ public enum InlineResultsInstrumenter {
 
         let helper = """
 
-        // MARK: - SwiftPane Inline Results, Memory, Leak & Concurrency Inspector Helper
+        // MARK: - SwiftDen Inline Results, Memory, Leak & Concurrency Inspector Helper
         import Foundation
         import CoreFoundation
         import Darwin

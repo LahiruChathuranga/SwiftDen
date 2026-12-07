@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="Resources/AppIcon.png" width="128" height="128" alt="SwiftPane App Icon" />
+  <img src="Resources/AppIcon.png" width="128" height="128" alt="SwiftDen App Icon" />
 </p>
 
-<h1 align="center">SwiftPane</h1>
+<h1 align="center">SwiftDen</h1>
 
 <p align="center">
   <strong>Native macOS Swift &amp; SwiftUI Playground IDE built in macOS Liquid Glass design.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/LahiruChathuranga/SwiftPane/releases/latest">
+  <a href="https://github.com/LahiruChathuranga/SwiftDen/releases/latest">
     <img src="https://img.shields.io/badge/release-v1.6.4-blue?style=flat-square" alt="Release v1.6.4" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
@@ -19,9 +19,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/swiftpane-swiftui-preview.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/swiftpane-light-mode.png" />
-    <img src="docs/screenshots/swiftpane-swiftui-preview.png" alt="SwiftPane Workspace" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/swiftden-swiftui-preview.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/swiftden-light-mode.png" />
+    <img src="docs/screenshots/swiftden-swiftui-preview.png" alt="SwiftDen Workspace" width="900" />
   </picture>
 </p>
 
@@ -29,11 +29,11 @@
 
 | Dark Mode — Live SwiftUI Preview | Light Mode — Script Runner & Inline Results |
 | :---: | :---: |
-| ![Dark Mode Live SwiftUI Preview](docs/screenshots/swiftpane-swiftui-preview.png) | ![Light Mode Script Runner](docs/screenshots/swiftpane-light-mode.png) |
+| ![Dark Mode Live SwiftUI Preview](docs/screenshots/swiftden-swiftui-preview.png) | ![Light Mode Script Runner](docs/screenshots/swiftden-light-mode.png) |
 
-## Why SwiftPane? (vs. Xcode Playgrounds)
+## Why SwiftDen? (vs. Xcode Playgrounds)
 
-| Capability | SwiftPane | Xcode Playgrounds |
+| Capability | SwiftDen | Xcode Playgrounds |
 | :--- | :--- | :--- |
 | **Live Visual Memory Map** (Stack vs. Heap, `0x…` addresses, `MemoryLayout`) | ✅ Built-in | ❌ Requires Instruments |
 | **Automatic Retain Cycle & Leak Detector** (`Person ⇄ Apartment` + `Deallocated` badges) | ✅ Automatic on Run | ❌ Requires Instruments |
@@ -46,7 +46,7 @@
 
 ## Features
 
-- **Native Liquid Glass macOS Chrome & 8 Xcode-Style Editor Themes**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral studio backdrops, and **8 curated syntax color themes** (*SwiftPane Default*, *Xcode Civic*, *Xcode Dusk*, *Xcode Midnight*, *Xcode Sunset*, *Xcode Presentation*, *Solarized*, *Dracula*) switchable from the top-bar Palette menu or `⌘K`.
+- **Native Liquid Glass macOS Chrome & 8 Xcode-Style Editor Themes**: Translucent macOS window vibrancy with **Light, Dark & System** appearance sync, three neutral studio backdrops, and **8 curated syntax color themes** (*SwiftDen Default*, *Xcode Civic*, *Xcode Dusk*, *Xcode Midnight*, *Xcode Sunset*, *Xcode Presentation*, *Solarized*, *Dracula*) switchable from the top-bar Palette menu or `⌘K`.
 - **Memory & Concurrency Inspector (`Inspector` tab)**: Designed for Swift learners & debugging — visualizes **Stack vs. Heap** allocations, real hex memory addresses (`0x…`), live **ARC retain counts** with automatic **Retain Cycle & Leak Detection**, **Copy-on-Write (`Array`) buffer sharing & splitting**, **Thread Swimlane timelines** (`Main Thread` vs. Cooperative Pool & GCD workers with `trace(...)`, sync `span(...)`, and `await span(...)`), and real OS process memory/thread telemetry (`proc_pidinfo`).
 - **Command Palette (`⌘K`) & Curated Templates**: Floating Liquid Glass quick-switcher for notebooks, actions, appearance modes, and **12 starter templates** (including *Struct vs. Class & ARC*, *ARC Retain Cycle & Leak*, *Copy-on-Write Array*, *GCD Serial vs. Concurrent*, *Thread Swimlanes*, and *Actor & MainActor Hops*).
 - **Dual Swift Execution Engine + Live Typechecking**:
@@ -60,17 +60,17 @@
   - `// package: https://github.com/apple/swift-algorithms.git @ 1.2.0 product: Algorithms`
 - **Live `print()` Capture in SwiftUI Previews**: `print(...)` calls triggered inside interactive SwiftUI preview buttons stream directly into the Console Drawer.
 - **Clickable Error Chips**: Compiler errors and warnings appear as pills in the Console Drawer — click any pill to jump straight to that line in the editor.
-- **Local Notebook Library**: Automatically saved in `~/Library/Application Support/SwiftPane/notebooks_v1.json` with search, tag filters, pinning, duplication, and `.swift` file export.
+- **Local Notebook Library**: Automatically saved in `~/Library/Application Support/SwiftDen/notebooks_v1.json` with search, tag filters, pinning, duplication, and `.swift` file export.
 
-## Learn Swift with SwiftPane
+## Learn Swift with SwiftDen
 
-All **7 interactive, runnable developer lessons** are built directly into SwiftPane (click **Learn Swift** in the sidebar or press **`⇧⌘L`**) with 1-click **"Try in SwiftPane"** — and are also available as Markdown guides:
+All **7 interactive, runnable developer lessons** are built directly into SwiftDen (click **Learn Swift** in the sidebar or press **`⇧⌘L`**) with 1-click **"Try in SwiftDen"** — and are also available as Markdown guides:
 
 | Guide | Topics Covered |
 | :--- | :--- |
 | [Memory, ARC & Copy-on-Write](docs/learn/MEMORY_AND_ARC.md) | Stack vs. Heap, real hex addresses, ARC retain counts, Retain Cycles (`weak` vs. `unowned`), Copy-on-Write (`Array`), `MemoryLayout<T>` |
 | [Concurrency, Threads & Queues](docs/learn/CONCURRENCY_AND_THREADS.md) | GCD Serial vs. Concurrent Queues, Swift 6 `async`/`await` & `TaskGroup`, Cooperative Thread Pool, `Actor` isolation, `@MainActor` hops |
-| [SwiftPane Power User Guide](docs/learn/SWIFTPANE_POWER_GUIDE.md) | `inspect` / `trace` / `span` helpers, `// package:` imports, `sourcekit-lsp` autocomplete, `⌘K` Command Palette, `@2x` PNG export, Theme Studio |
+| [SwiftDen Power User Guide](docs/learn/SWIFTDEN_POWER_GUIDE.md) | `inspect` / `trace` / `span` helpers, `// package:` imports, `sourcekit-lsp` autocomplete, `⌘K` Command Palette, `@2x` PNG export, Theme Studio |
 
 ## Requirements
 
@@ -80,36 +80,36 @@ All **7 interactive, runnable developer lessons** are built directly into SwiftP
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftPane-1.6.4.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftPane/releases/latest) page.
-2. Open the styled `.dmg` and drag **SwiftPane.app** into **Applications**.
+1. Download **`SwiftDen-1.6.4.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftDen/releases/latest) page.
+2. Open the styled `.dmg` and drag **SwiftDen.app** into **Applications**.
 3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
    ```zsh
-   xattr -cr /Applications/SwiftPane.app
+   xattr -cr /Applications/SwiftDen.app
    ```
-   or right-click **SwiftPane.app** → **Open**.
+   or right-click **SwiftDen.app** → **Open**.
 
 ### Option 2: Homebrew Cask
 ```zsh
-brew tap lahiruchathuranga/swiftpane https://github.com/LahiruChathuranga/SwiftPane
-brew trust lahiruchathuranga/swiftpane
-brew install --cask lahiruchathuranga/swiftpane/swiftpane
+brew tap lahiruchathuranga/swiftden https://github.com/LahiruChathuranga/SwiftDen
+brew trust lahiruchathuranga/swiftden
+brew install --cask lahiruchathuranga/swiftden/swiftden
 ```
 
-*(Built-in update checker: choose **SwiftPane → Check for Updates…** or press `⌘K` → `Check for Updates`.)*
+*(Built-in update checker: choose **SwiftDen → Check for Updates…** or press `⌘K` → `Check for Updates`.)*
 
 ## Build from Source
 
 ```zsh
-git clone https://github.com/LahiruChathuranga/SwiftPane.git
-cd SwiftPane
+git clone https://github.com/LahiruChathuranga/SwiftDen.git
+cd SwiftDen
 
 # Run tests
 swift test
 
-# Build SwiftPane.app in dist/ (set INSTALL_LOCAL=1 to also copy to ~/Applications)
+# Build SwiftDen.app in dist/ (set INSTALL_LOCAL=1 to also copy to ~/Applications)
 INSTALL_LOCAL=1 zsh Scripts/package_app.sh
 
-# Build installable DMG (dist/SwiftPane-<version>.dmg)
+# Build installable DMG (dist/SwiftDen-<version>.dmg)
 zsh Scripts/create_dmg.sh
 ```
 
@@ -154,18 +154,18 @@ open Package.swift
 
 Found a bug or have a feature idea? Open an issue on GitHub:
 
-- **Report a Bug**: [Open a Bug Report](https://github.com/LahiruChathuranga/SwiftPane/issues/new?template=bug_report.md) — include your macOS version, `swift --version`, steps to reproduce, and screenshots/console output if possible.
-- **Request a Feature**: [Open a Feature Request](https://github.com/LahiruChathuranga/SwiftPane/issues/new?template=feature_request.md) — describe the workflow or capability you'd like to see.
-- Please check [existing issues](https://github.com/LahiruChathuranga/SwiftPane/issues) first to avoid duplicates.
+- **Report a Bug**: [Open a Bug Report](https://github.com/LahiruChathuranga/SwiftDen/issues/new?template=bug_report.md) — include your macOS version, `swift --version`, steps to reproduce, and screenshots/console output if possible.
+- **Request a Feature**: [Open a Feature Request](https://github.com/LahiruChathuranga/SwiftDen/issues/new?template=feature_request.md) — describe the workflow or capability you'd like to see.
+- Please check [existing issues](https://github.com/LahiruChathuranga/SwiftDen/issues) first to avoid duplicates.
 
 ## Contributing & Pull Requests
 
-SwiftPane is open source and contributions are very welcome!
+SwiftDen is open source and contributions are very welcome!
 
 1. **Fork** the repo and clone your fork:
    ```zsh
-   git clone https://github.com/<your-username>/SwiftPane.git
-   cd SwiftPane
+   git clone https://github.com/<your-username>/SwiftDen.git
+   cd SwiftDen
    ```
 2. **Create a branch** for your change:
    ```zsh
@@ -181,7 +181,7 @@ SwiftPane is open source and contributions are very welcome!
    git commit -m "Add my improvement"
    git push origin feat/my-improvement
    ```
-5. **Open a Pull Request** against `main` on [LahiruChathuranga/SwiftPane](https://github.com/LahiruChathuranga/SwiftPane/pulls) — link any related issue (e.g. `Closes #12`) and attach screenshots for UI changes.
+5. **Open a Pull Request** against `main` on [LahiruChathuranga/SwiftDen](https://github.com/LahiruChathuranga/SwiftDen/pulls) — link any related issue (e.g. `Closes #12`) and attach screenshots for UI changes.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor guide and project structure.
 

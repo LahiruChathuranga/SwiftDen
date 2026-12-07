@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-APP_NAME="SwiftPane"
+APP_NAME="SwiftDen"
 VERSION="${VERSION:-1.6.4}"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
@@ -69,7 +69,7 @@ if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: col
     ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: 380), end: CGPoint(x: 600, y: 0), options: [])
 }
 
-// Subtle dashed arrow between SwiftPane.app (x=175) and Applications (x=425) at y=185
+// Subtle dashed arrow between SwiftDen.app (x=175) and Applications (x=425) at y=185
 ctx.saveGState()
 ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.32))
 ctx.setLineWidth(2.5)
@@ -85,7 +85,7 @@ ctx.strokePath()
 ctx.restoreGState()
 
 // Subtitle prompt at bottom
-let title = "Drag SwiftPane into Applications" as NSString
+let title = "Drag SwiftDen into Applications" as NSString
 let titleAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 13, weight: .medium),
     .foregroundColor: NSColor.white.withAlphaComponent(0.72)
@@ -93,7 +93,7 @@ let titleAttrs: [NSAttributedString.Key: Any] = [
 let titleSize = title.size(withAttributes: titleAttrs)
 title.draw(at: NSPoint(x: (600 - titleSize.width) / 2, y: 42), withAttributes: titleAttrs)
 
-let ver = "SwiftPane v\(version)" as NSString
+let ver = "SwiftDen v\(version)" as NSString
 let verAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium),
     .foregroundColor: NSColor.white.withAlphaComponent(0.38)

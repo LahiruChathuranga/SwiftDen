@@ -155,14 +155,14 @@ public enum PackageDependencyResolver {
         import PackageDescription
 
         let package = Package(
-            name: "SwiftPaneRunner",
+            name: "SwiftDenRunner",
             platforms: [.macOS("26.0")],
             dependencies: [
         \(depLines)
             ],
             targets: [
                 .executableTarget(
-                    name: "SwiftPaneRunner",
+                    name: "SwiftDenRunner",
                     dependencies: [
         \(targetDepLines)
                     ],

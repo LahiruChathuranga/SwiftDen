@@ -1,14 +1,14 @@
 import SwiftUI
 import AppKit
-import SwiftPaneCore
+import SwiftDenCore
 
 @main
-struct SwiftPaneApp: App {
+struct SwiftDenApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store = WorkspaceStore()
 
     var body: some Scene {
-        WindowGroup("SwiftPane") {
+        WindowGroup("SwiftDen") {
             MainWorkspaceView(store: store)
                 .background(TransparentWindowConfigurator(colorScheme: store.colorSchemeOverride))
         }
@@ -182,7 +182,7 @@ struct SwiftPaneApp: App {
     }
 
     private func postEditorAction(_ action: EditorCommandAction) {
-        NotificationCenter.default.post(name: .swiftPaneEditorAction, object: action.rawValue)
+        NotificationCenter.default.post(name: .swiftDenEditorAction, object: action.rawValue)
     }
 }
 

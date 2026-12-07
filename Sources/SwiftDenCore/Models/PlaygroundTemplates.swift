@@ -144,8 +144,8 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
             code: """
             import Foundation
 
-            let serialQueue = DispatchQueue(label: "com.swiftpane.serial")
-            let concurrentQueue = DispatchQueue(label: "com.swiftpane.concurrent", attributes: .concurrent)
+            let serialQueue = DispatchQueue(label: "com.swiftden.serial")
+            let concurrentQueue = DispatchQueue(label: "com.swiftden.concurrent", attributes: .concurrent)
             let group = DispatchGroup()
 
             // 1. Serial Queue: Tasks run ONE AT A TIME (end-to-end on the timeline)
@@ -269,7 +269,7 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
                                 .symbolEffect(.bounce, value: isBoosted)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("SwiftPane Studio")
+                                Text("SwiftDen Studio")
                                     .font(.headline)
                                 Text(isBoosted ? "Turbo Mode Active" : "Liquid Glass Surface")
                                     .font(.caption)
@@ -452,7 +452,7 @@ public struct PlaygroundTemplate: Identifiable, Sendable, Hashable {
             }
 
             let release = Release(
-                name: "SwiftPane",
+                name: "SwiftDen",
                 version: "1.1.0",
                 features: ["Command Palette", "Inline Diagnostics", "Live Preview Zoom"]
             )

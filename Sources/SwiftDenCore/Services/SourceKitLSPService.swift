@@ -131,7 +131,7 @@ public actor SourceKitLSPService {
             base = workspaceRoot
         } else {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            base = caches.appendingPathComponent("SwiftPane/LSPWorkspace", isDirectory: true)
+            base = caches.appendingPathComponent("SwiftDen/LSPWorkspace", isDirectory: true)
         }
         self.workspaceURL = base
         self.documentURL = base.appendingPathComponent("Sources/Playground.swift")
@@ -166,9 +166,9 @@ public actor SourceKitLSPService {
             // swift-tools-version: 6.0
             import PackageDescription
             let package = Package(
-                name: "SwiftPaneLSP",
+                name: "SwiftDenLSP",
                 platforms: [.macOS("26.0")],
-                targets: [.executableTarget(name: "SwiftPaneLSP", path: "Sources")]
+                targets: [.executableTarget(name: "SwiftDenLSP", path: "Sources")]
             )
             """
             if (try? String(contentsOf: manifestURL, encoding: .utf8)) != manifest {
