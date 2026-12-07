@@ -1155,3 +1155,51 @@ struct StdoutCaptureTests {
         #expect(captured.contains("SWIFTDEN_LIVE_STDOUT_777"))
     }
 }
+
+// MARK: - 10. Legacy Migration & Shutdown Tests
+
+@Suite("Legacy Migration & App Shutdown")
+@MainActor
+struct LegacyMigrationAndShutdownTests {
+
+    @Test("Migrates legacy SwiftPane notebooks only when SwiftDen file does not exist")
+    func migratesLegacyNotebooksWithoutOverwriting() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftDenMigration_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let legacyURL = tmpDir.appendingPathComponent("SwiftPane/notebooks_v1.json")
+        let currentURL = tmpDir.appendingPathComponent("SwiftDen/notebooks_v1.json")
+        try FileManager.default.createDirectory(at: legacyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let legacyPayload = Data("{\"migrated\":true}".utf8)
+        try legacyPayload.write(to: legacyURL)
+
+        // First launch copies legacy file
+        let didMigrate = WorkspaceStore.migrateLegacyNotebooksIfNeeded(from: legacyURL, to: currentURL)
+        #expect(didMigrate == true)
+        #expect((try? Data(contentsOf: currentURL)) == legacyPayload)
+
+        // Subsequent launch does not overwrite existing SwiftDen notebooks
+        let updatedPayload = Data("{\"migrated\":false,\"newer\":true}".utf8)
+        try updatedPayload.write(to: currentURL)
+        let didOverwrite = WorkspaceStore.migrateLegacyNotebooksIfNeeded(from: legacyURL, to: currentURL)
+        #expect(didOverwrite == false)
+        #expect((try? Data(contentsOf: currentURL)) == updatedPayload)
+    }
+
+    @Test("shutdownForAppTermination stops execution and flushes notebooks synchronously")
+    func shutdownForAppTerminationFlushesAndStops() {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftDenShutdown_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let storageURL = tmpDir.appendingPathComponent("notebooks_v1.json")
+        let store = WorkspaceStore(storageURL: storageURL, autoStart: false)
+        store.createNewNotebook(isSwiftUI: false)
+        store.shutdownForAppTermination()
+
+        #expect(store.isRunning == false)
+        #expect(FileManager.default.fileExists(atPath: storageURL.path))
+    }
+}

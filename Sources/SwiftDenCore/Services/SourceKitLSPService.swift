@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct LSPHoverInfo: Equatable, Sendable {
     public let declaration: String
@@ -121,6 +122,7 @@ public actor SourceKitLSPService {
     private var nextRequestID = 1
     private var pendingRequests: [Int: CheckedContinuation<Data?, Never>] = [:]
     private let frameReader = LSPFrameReader()
+    private let activePIDLock = OSAllocatedUnfairLock<pid_t>(initialState: 0)
 
     private let workspaceURL: URL
     private let documentURL: URL
@@ -142,6 +144,7 @@ public actor SourceKitLSPService {
             cont.resume(returning: nil)
         }
         pendingRequests.removeAll()
+        activePIDLock.withLock { $0 = 0 }
         if let proc = process, proc.isRunning {
             proc.terminate()
         }
@@ -149,6 +152,19 @@ public actor SourceKitLSPService {
         stdinHandle = nil
         isInitialized = false
         isDocumentOpen = false
+    }
+
+    /// Synchronously terminates any running `sourcekit-lsp` child process.
+    /// Safe to invoke directly from `NSApplicationDelegate.applicationWillTerminate(_:)`.
+    nonisolated public func terminateProcessSynchronously() {
+        let pid = activePIDLock.withLock { current -> pid_t in
+            let captured = current
+            current = 0
+            return captured
+        }
+        if pid > 0 {
+            _ = kill(pid, SIGTERM)
+        }
     }
 
     private func ensureStarted() async -> Bool {
@@ -223,6 +239,7 @@ public actor SourceKitLSPService {
         }
 
         self.process = proc
+        self.activePIDLock.withLock { $0 = proc.processIdentifier }
         self.stdinHandle = stdinPipe.fileHandleForWriting
 
         // LSP initialize handshake
@@ -261,6 +278,7 @@ public actor SourceKitLSPService {
             cont.resume(returning: nil)
         }
         pendingRequests.removeAll()
+        activePIDLock.withLock { $0 = 0 }
         process = nil
         stdinHandle = nil
         isInitialized = false

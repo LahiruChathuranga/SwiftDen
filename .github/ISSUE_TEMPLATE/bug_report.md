@@ -17,7 +17,7 @@ A clear and concise description of what went wrong.
 What you expected to happen.
 
 ## Environment
-- **SwiftDen Version**: (e.g., `v1.1.0`)
+- **SwiftDen Version**: (e.g., `v1.7.0`)
 - **macOS Version**: (e.g., `macOS 26.0`)
 - **Swift / Xcode Version**: (output of `swift --version`)
 - **Chip**: Apple Silicon / Intel

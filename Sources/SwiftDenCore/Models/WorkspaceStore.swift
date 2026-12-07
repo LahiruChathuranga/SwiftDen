@@ -98,7 +98,12 @@ public final class WorkspaceStore {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             let dir = appSupport.appendingPathComponent("SwiftDen", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            self.storageURL = dir.appendingPathComponent("notebooks_v1.json")
+            let destination = dir.appendingPathComponent("notebooks_v1.json")
+            let legacyURL = appSupport
+                .appendingPathComponent("SwiftPane", isDirectory: true)
+                .appendingPathComponent("notebooks_v1.json")
+            Self.migrateLegacyNotebooksIfNeeded(from: legacyURL, to: destination)
+            self.storageURL = destination
         }
 
         self.engine = engine ?? SwiftExecutionEngine()
@@ -501,6 +506,20 @@ public final class WorkspaceStore {
         appendConsoleOutput("\n⏹ Execution stopped by user.\n", immediate: true)
     }
 
+    /// Synchronously cancels background tasks, flushes pending notebook edits, and terminates
+    /// any running Swift script or typecheck child processes before the app exits.
+    public func shutdownForAppTermination() {
+        autoRunTask?.cancel()
+        liveCheckTask?.cancel()
+        saveTask?.cancel()
+        consoleFlushTask?.cancel()
+        engine.stopCurrentRun()
+        engine.stopTypecheck()
+        stdoutCapture.stop()
+        isRunning = false
+        saveImmediately()
+    }
+
     public func exportCurrentSwiftFile() {
         guard let notebook = currentNotebook else { return }
         let panel = NSSavePanel()
@@ -568,24 +587,63 @@ public final class WorkspaceStore {
     private static let editorThemeDefaultsKey = "SwiftDenEditorTheme"
     private static let studioThemeDefaultsKey = "SwiftDenStudioTheme"
 
-    private static func loadSavedEditorTheme() -> EditorColorTheme {
-        guard let raw = UserDefaults.standard.string(forKey: editorThemeDefaultsKey),
-              let theme = EditorColorTheme(rawValue: raw) else {
-            return .swiftDenDefault
+    private static let legacyAppearanceDefaultsKey = "SwiftPaneAppearance"
+    private static let legacyEditorThemeDefaultsKey = "SwiftPaneEditorTheme"
+    private static let legacyStudioThemeDefaultsKey = "SwiftPaneStudioTheme"
+
+    /// One-time migration for users upgrading from SwiftPane to SwiftDen.
+    /// Copies legacy `notebooks_v1.json` only when no SwiftDen notebook file exists yet.
+    @discardableResult
+    public static func migrateLegacyNotebooksIfNeeded(from legacyURL: URL, to currentURL: URL) -> Bool {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: currentURL.path),
+              fm.fileExists(atPath: legacyURL.path) else {
+            return false
         }
-        return theme
+        try? fm.createDirectory(at: currentURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try fm.copyItem(at: legacyURL, to: currentURL)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func loadSavedEditorTheme() -> EditorColorTheme {
+        if let raw = UserDefaults.standard.string(forKey: editorThemeDefaultsKey),
+           let theme = EditorColorTheme(rawValue: raw) {
+            return theme
+        }
+        if let legacyRaw = UserDefaults.standard.string(forKey: legacyEditorThemeDefaultsKey) {
+            let migratedRaw = legacyRaw == "SwiftPane Default" ? EditorColorTheme.swiftDenDefault.rawValue : legacyRaw
+            if let theme = EditorColorTheme(rawValue: migratedRaw) {
+                UserDefaults.standard.set(theme.rawValue, forKey: editorThemeDefaultsKey)
+                return theme
+            }
+        }
+        return .swiftDenDefault
     }
 
     private static func loadSavedStudioTheme() -> StudioTheme {
-        guard let raw = UserDefaults.standard.string(forKey: studioThemeDefaultsKey),
-              let theme = StudioTheme(rawValue: raw) else {
-            return .systemTranslucent
+        if let raw = UserDefaults.standard.string(forKey: studioThemeDefaultsKey),
+           let theme = StudioTheme(rawValue: raw) {
+            return theme
         }
-        return theme
+        if let legacyRaw = UserDefaults.standard.string(forKey: legacyStudioThemeDefaultsKey),
+           let theme = StudioTheme(rawValue: legacyRaw) {
+            UserDefaults.standard.set(theme.rawValue, forKey: studioThemeDefaultsKey)
+            return theme
+        }
+        return .systemTranslucent
     }
 
     private static func loadSavedColorScheme() -> ColorScheme? {
-        switch UserDefaults.standard.string(forKey: appearanceDefaultsKey) {
+        let raw = UserDefaults.standard.string(forKey: appearanceDefaultsKey)
+            ?? UserDefaults.standard.string(forKey: legacyAppearanceDefaultsKey)
+        if UserDefaults.standard.string(forKey: appearanceDefaultsKey) == nil, let raw {
+            UserDefaults.standard.set(raw, forKey: appearanceDefaultsKey)
+        }
+        switch raw {
         case "light": return .light
         case "dark": return .dark
         case "system": return nil

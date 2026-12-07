@@ -11,6 +11,11 @@ struct SwiftDenApp: App {
         WindowGroup("SwiftDen") {
             MainWorkspaceView(store: store)
                 .background(TransparentWindowConfigurator(colorScheme: store.colorSchemeOverride))
+                .onAppear {
+                    appDelegate.onWillTerminate = { [store] in
+                        store.shutdownForAppTermination()
+                    }
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 800)
@@ -188,6 +193,8 @@ struct SwiftDenApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    var onWillTerminate: (@MainActor () -> Void)?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -198,9 +205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        Task {
-            await SourceKitLSPService.shared.shutdown()
-        }
+        onWillTerminate?()
+        SourceKitLSPService.shared.terminateProcessSynchronously()
     }
 }
 
