@@ -4,8 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_NAME="SwiftDen"
-VERSION="${VERSION:-1.7.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-16}"
+VERSION="${VERSION:-1.7.2}"
+BUILD_NUMBER="${BUILD_NUMBER:-17}"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 USER_APPS_BUNDLE="$HOME/Applications/${APP_NAME}.app"
@@ -173,8 +173,12 @@ cat << PLIST > "$APP_BUNDLE/Contents/Info.plist"
 PLIST
 
 SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+ENTITLEMENTS_PATH="$PROJECT_DIR/Resources/SwiftDen.entitlements"
 if [[ "$SIGN_IDENTITY" != "-" ]]; then
-    codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+    if [[ -x "$APP_BUNDLE/Contents/MacOS/SwiftDenPreviewProbe" ]]; then
+        codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS_PATH" --sign "$SIGN_IDENTITY" "$APP_BUNDLE/Contents/MacOS/SwiftDenPreviewProbe"
+    fi
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS_PATH" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 else
     codesign --force --deep --sign - "$APP_BUNDLE"
 fi

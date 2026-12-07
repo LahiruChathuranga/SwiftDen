@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/LahiruChathuranga/SwiftDen/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.7.1-blue?style=flat-square" alt="Release v1.7.1" />
+    <img src="https://img.shields.io/badge/release-v1.7.2-blue?style=flat-square" alt="Release v1.7.2" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2026%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.4-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.4" />
@@ -80,13 +80,9 @@ All **7 interactive, runnable developer lessons** are built directly into SwiftD
 ## Installation
 
 ### Option 1: Direct DMG Download (Recommended)
-1. Download **`SwiftDen-1.7.1.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftDen/releases/latest) page.
+1. Download **`SwiftDen-1.7.2.dmg`** from the [Releases](https://github.com/LahiruChathuranga/SwiftDen/releases/latest) page.
 2. Open the styled `.dmg` and drag **SwiftDen.app** into **Applications**.
-3. Because releases are currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run:
-   ```zsh
-   xattr -cr /Applications/SwiftDen.app
-   ```
-   or right-click **SwiftDen.app** → **Open**.
+3. Launch **SwiftDen** — releases are signed with an Apple Developer ID and notarized by Apple.
 
 ### Option 2: Homebrew Cask
 ```zsh

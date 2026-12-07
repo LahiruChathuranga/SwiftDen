@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_NAME="SwiftDen"
-VERSION="${VERSION:-1.7.1}"
+VERSION="${VERSION:-1.7.2}"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 DMG_PATH="$DIST_DIR/${APP_NAME}-${VERSION}.dmg"
@@ -157,6 +157,12 @@ hdiutil convert "$RW_DMG" \
     -format UDZO \
     -imagekey zlib-level=9 \
     -o "$DMG_PATH"
+
+# Sign the DMG itself when a Developer ID identity is provided
+if [[ -n "${CODESIGN_IDENTITY:-}" && "${CODESIGN_IDENTITY}" != "-" ]]; then
+    echo "==> Signing DMG with ${CODESIGN_IDENTITY}..."
+    codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$DMG_PATH"
+fi
 
 # Optional notarization when NOTARIZE_PROFILE is configured
 if [[ -n "${NOTARIZE_PROFILE:-}" ]]; then
